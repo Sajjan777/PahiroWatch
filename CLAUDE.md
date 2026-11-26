@@ -371,7 +371,7 @@ no landcover 0.863, no OSM 0.869; uniform-area capture 57/78/85 % (main
 (0.780–0.873), PR 0.501 (0.365–0.636); vs monsoon-only +0.054 / +0.143, CI > 0.
 Train-only calibration (year=2022): mean p 0.092 vs obs 0.174. README updated
 (run + results + limitations: risk index not per-cell probability; nowcast).
-NOT updated: report.docx, docs artifact, dashboard; no new backup.
+Dashboard not updated; no new backup zip (report + docs: see next lines).
 2026-11-26 second set: `18_robustness_tests_2.py` → robustness2_*_robust.csv.
 10/20 km blocks 0.868/0.866; dedup (17) 0.869; flat aspect (9 samples) 0.869;
 class frequency ratios 0.08/0.39/**0.76 (Moderate < 1)**/2.0/5.7 (classes NOT
