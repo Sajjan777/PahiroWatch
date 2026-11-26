@@ -372,3 +372,15 @@ no landcover 0.863, no OSM 0.869; uniform-area capture 57/78/85 % (main
 Train-only calibration (year=2022): mean p 0.092 vs obs 0.174. README updated
 (run + results + limitations: risk index not per-cell probability; nowcast).
 NOT updated: report.docx, docs artifact, dashboard; no new backup.
+2026-11-26 second set: `18_robustness_tests_2.py` → robustness2_*_robust.csv.
+10/20 km blocks 0.868/0.866; dedup (17) 0.869; flat aspect (9 samples) 0.869;
+class frequency ratios 0.08/0.39/**0.76 (Moderate < 1)**/2.0/5.7 (classes NOT
+changed; 50/25/15/10 would be monotonic); trigger w/o partial week 0.834/0.502;
+one row per calendar week ROC 0.833 vs monsoon 0.766. Report updated (5
+Discussion bullets, 4.4 sentence, 8 refs; old copy
+`PahiroWatch_report_before_2026-11-26.docx`; Word COM failed here →
+user must open it once and press F9 for TOC). Docs artifact v10 (section 21,
+Remaining → 22). Local git repo (code + docs, data ignored), first commit
+b779db8. OSM pbf of 2026-11-19 is gone (not archived; not re-downloaded
+because a new extract would not match). Checksums: only README, report,
+docs html changed.
