@@ -1,0 +1,10 @@
+dash==4.5.0         # dashboard (14_dashboard.py); import tested OK under Smart App Control
+earthengine-api>=1.0
+geopandas>=0.14
+matplotlib==3.11.2   # figures (13_figures.py); import tested OK under Smart App Control
+osmnx>=2.0
+pandas>=2.0,<3   # pandas 3.x DLLs blocked by Windows Smart App Control on this PC
+requests>=2.31
+scipy>=1.11
+scikit-learn==1.9.0   # 1.9.1 DLLs blocked by Windows Smart App Control on this PC
+rasterio==1.4.3   # 1.4.4 DLLs blocked by Windows Smart App Control on this PC

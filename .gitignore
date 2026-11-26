@@ -1,0 +1,8 @@
+# Local version history for code and documents only (no remote).
+# Data stay out: too large, and kept in the backup zips instead.
+data/
+.venv/
+cache/
+__pycache__/
+*.pyc
+~$*

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PahiroWatch Progress Update</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --card: #ffffff; --text: #1f2328; --muted: #5d636b;
+    --line: #e2e0da; --accent: #2f6f5e; --done: #2f7d4f; --done-bg: #e3f2e8;
+    --todo: #9a5b00; --todo-bg: #fbefd9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16181b; --card: #1f2226; --text: #e6e6e3; --muted: #a2a7ad;
+      --line: #33373c; --accent: #6fc2a8; --done: #7fd39c; --done-bg: #1e3527;
+      --todo: #f0b860; --todo-bg: #3a2c14;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 40px 16px 64px; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 2rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0; }
+  .date { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+  h2 { font-size: 1.25rem; margin: 36px 0 12px; padding-bottom: 6px;
+       border-bottom: 2px solid var(--accent); }
+  h3 { font-size: 1.05rem; margin: 22px 0 8px; color: var(--accent); }
+  section.card { background: var(--card); border: 1px solid var(--line);
+                 border-radius: 10px; padding: 18px 20px; }
+  .progress { margin: 18px 0 6px; }
+  .bar { height: 14px; border-radius: 7px; background: var(--todo-bg); overflow: hidden; }
+  .bar > span { display: block; height: 100%; width: 87%; background: var(--done); }
+  .bar-label { display: flex; justify-content: space-between; font-size: 0.85rem;
+               color: var(--muted); margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line);
+           vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 0.85rem;
+       text-transform: uppercase; letter-spacing: 0.03em; }
+  .wrap { overflow-x: auto; }
+  .pill { display: inline-block; padding: 1px 10px; border-radius: 999px;
+          font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+  .done { color: var(--done); background: var(--done-bg); }
+  .todo { color: var(--todo); background: var(--todo-bg); }
+  ul { padding-left: 1.2rem; margin: 6px 0; }
+  li { margin: 6px 0; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+           gap: 12px; margin: 12px 0 4px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 12px 14px; }
+  .stat b { display: block; font-size: 1.5rem; color: var(--accent); }
+  .stat span { font-size: 0.88rem; color: var(--muted); }
+  .note { font-size: 0.9rem; color: var(--muted); }
+  @media print { body { background: #fff; } .stat, section.card { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PahiroWatch: Progress Update</h1>
+    <p class="sub">Landslide risk forecasting for six districts of Bagmati Province, Nepal</p>
+    <p class="date">Status as of 23 November 2026</p>
+  </header>
+
+  <section class="card">
+    <p style="margin-top:0">The project first covered one district, Sindhupalchok, where it is
+    complete. It has since been extended to six districts: <b>Sindhupalchok, Dolakha, Rasuwa,
+    Nuwakot, Kavrepalanchok and Dhading</b> (10,501&nbsp;km²). For the six districts, all data
+    collection, modelling, maps, figures and the interactive dashboard are finished. What remains
+    is the write-up: updating the README and the report, and making a fresh backup.</p>
+    <div class="progress">
+      <div class="bar" role="img" aria-label="About 85 to 90 percent done"><span></span></div>
+      <div class="bar-label"><span>≈ 85–90 % done (technical work complete)</span><span>≈ 10–15 % left (documentation)</span></div>
+    </div>
+  </section>
+
+  <h2>Overview</h2>
+  <div class="wrap">
+  <table>
+    <tr><th>Work package</th><th>Status</th></tr>
+    <tr><td>Data collection and preparation</td><td><span class="pill done">Done</span></td></tr>
+    <tr><td>Model training and testing (Tier 1 and Tier 2)</td><td><span class="pill done">Done</span></td></tr>
+    <tr><td>Risk maps, classes and exposure</td><td><span class="pill done">Done</span></td></tr>
+    <tr><td>Figures (5) and interactive dashboard</td><td><span class="pill done">Done</span></td></tr>
+    <tr><td>README and written report (6 districts)</td><td><span class="pill todo">Remaining</span></td></tr>
+    <tr><td>Backup of final project</td><td><span class="pill todo">Remaining</span></td></tr>
+  </table>
+  </div>
+
+  <h2>Approach (hybrid model)</h2>
+  <ul>
+    <li><b>Tier 1, “where”:</b> a 30&nbsp;m susceptibility map trained on 2,790 mapped landslides
+      (BGS inventory) using terrain, land cover, geology, rainfall climate, and distance to roads
+      and rivers.</li>
+    <li><b>Tier 2, “when”:</b> a weekly rainfall trigger model linking 792 reported landslide
+      incidents (BIPAD, 2011–2026) to CHIRPS daily rainfall for each district.</li>
+    <li><b>Combined risk:</b> for a given week, risk = susceptibility of each cell × trigger
+      probability of its district.</li>
+  </ul>
+
+  <h2>What has been done</h2>
+
+  <h3>1. Data</h3>
+  <div class="wrap">
+  <table>
+    <tr><th>Layer</th><th>Source</th><th>Result</th></tr>
+    <tr><td>District boundaries</td><td>geoBoundaries</td><td>6 districts, 10,501 km²</td></tr>
+    <tr><td>Terrain, land cover, rainfall</td><td>Google Earth Engine (Copernicus DEM, ESA WorldCover, CHIRPS)</td><td>30 m grid; 383 rainfall points, 2011–2026</td></tr>
+    <tr><td>Landslide inventory</td><td>BGS</td><td>2,790 landslides in the study area</td></tr>
+    <tr><td>Geology</td><td>BGS</td><td>Covers 100 % of the area</td></tr>
+    <tr><td>Reported incidents</td><td>BIPAD portal</td><td>792 landslide incidents</td></tr>
+    <tr><td>Roads, rivers, buildings, facilities</td><td>OpenStreetMap</td><td>55,117 roads; 643,022 buildings; 3,077 facilities</td></tr>
+  </table>
+  </div>
+
+  <h3>2. Models and results</h3>
+  <div class="stats">
+    <div class="stat"><b>0.87</b><span>Susceptibility AUC (spatial cross-validation)</span></div>
+    <div class="stat"><b>0.86</b><span>AUC when each district is predicted from the other five</span></div>
+    <div class="stat"><b>79 %</b><span>of held-out landslides fall in the top 20 % of area</span></div>
+    <div class="stat"><b>0.83</b><span>Trigger ROC-AUC on 2023–2026 test weeks</span></div>
+  </div>
+  <ul>
+    <li><b>Susceptibility (Tier 1):</b> Random Forest, tested with spatial cross-validation.
+      The left-out-district test ranges from 0.81 to 0.92, so the model transfers well between
+      districts. Most important factors: slope direction (north/east-facing), elevation and
+      slope.</li>
+    <li><b>Rainfall trigger (Tier 2):</b> logistic regression on weekly rainfall, trained on
+      2011–2022 and tested on 2023–2026. PR-AUC 0.50 (a random guess scores 0.17). Main drivers:
+      total rain in the week and rain in the previous 30 days.</li>
+  </ul>
+
+  <h3>3. Outputs</h3>
+  <ul>
+    <li><b>Maps:</b> five susceptibility classes, and a weekly risk map (example: week of
+      13 July 2026, when all six districts were at Elevated trigger level and 26 incidents were
+      reported).</li>
+    <li><b>Exposure:</b> the three highest classes cover 30 % of the area (3,143 km²) and contain
+      about 212,000 buildings, 1,292 schools and 75 health facilities.</li>
+    <li><b>Figures:</b> five report figures (300 dpi), visually checked.</li>
+    <li><b>Dashboard:</b> local interactive app with a district selector, maps, model results
+      and a “what-if” rainfall scenario mode, tested for every district.</li>
+  </ul>
+
+  <h2>What remains</h2>
+  <div class="wrap">
+  <table>
+    <tr><th>Task</th><th>Effort</th></tr>
+    <tr><td>Update README to six districts</td><td>Small</td></tr>
+    <tr><td>Write six-district report with new figures and numbers</td><td><b>Main remaining task</b></td></tr>
+    <tr><td>Review report; add author name and institution</td><td>Small</td></tr>
+    <tr><td>Final check of dashboard and maps before presenting</td><td>Small</td></tr>
+    <tr><td>New backup; copy it off this PC (USB or cloud)</td><td>Small</td></tr>
+  </table>
+  </div>
+  <p class="note">Estimate: all 14 pipeline steps are finished. About 10–15 % of the overall
+  project remains, almost all of it documentation.</p>
+
+  <h2>Known limitations</h2>
+  <ul>
+    <li><b>Incident locations:</b> BIPAD locations are mostly ward centres, so they confirm
+      susceptibility only weakly.</li>
+    <li><b>2015 earthquake:</b> the Gorkha earthquake caused a spike in landslides; the model was
+      re-tested without 2015 (AUC 0.86).</li>
+    <li><b>Rainfall data:</b> CHIRPS underestimates rainfall in high mountains; relative patterns
+      are more reliable than absolute millimetres.</li>
+    <li><b>Reporting trend:</b> more incidents are reported in recent years, so the trigger model
+      adjusts for reporting (fixed at 2025 levels).</li>
+  </ul>
+</main>
+</body>
+</html>
