@@ -36,8 +36,6 @@ import config
 GEE = config.RAW / "gee"
 FEATURES_FILE = config.PROCESSED / "features_30m.tif"
 LEGEND_FILE = config.PROCESSED / "feature_legend.csv"
-NOT_MOTORABLE = {"path", "footway", "steps", "pedestrian", "bridleway",
-                 "cycleway", "corridor", "via_ferrata", "proposed", "None"}
 BGS_YEARS = (1988, 2018)
 WORLDCOVER = {10: "Tree cover", 20: "Shrubland", 30: "Grassland",
               40: "Cropland", 50: "Built-up", 60: "Bare / sparse",
@@ -109,9 +107,7 @@ def distance_to(geoms, shape, transform, cell):
         "float32")
 
 
-BANDS = ["elevation", "slope", "eastness", "northness", "plan_curv",
-         "profile_curv", "relief_330m", "landcover", "geology", "dist_road_m",
-         "dist_river_m", "buildings_per_km2", "rain_monsoon_mean_mm"]
+BANDS = config.FEATURE_BANDS
 
 
 def main():
@@ -183,7 +179,7 @@ def main():
     print("OSM distances and building density...", flush=True)
     osm = config.OSM_FILE
     roads = gpd.read_file(osm, layer="roads").to_crs(profile["crs"])
-    roads = roads[~roads["highway"].isin(NOT_MOTORABLE)
+    roads = roads[~roads["highway"].isin(config.NOT_MOTORABLE)
                   & roads.geom_type.str.contains("Line")]
     write("dist_road_m", distance_to(roads.geometry, shape, transform, cell))
     del roads

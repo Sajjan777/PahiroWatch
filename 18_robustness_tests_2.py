@@ -38,7 +38,6 @@ import numpy as np
 import pandas as pd
 import rasterio
 from sklearn.metrics import average_precision_score, roc_auc_score
-from sklearn.model_selection import GroupKFold
 
 import config
 
@@ -64,27 +63,6 @@ def block_ids(df, km):
     b = km * 1000
     return ((df.x // b).astype(int).astype(str) + "_"
             + (df.y // b).astype(int).astype(str)).to_numpy()
-
-
-def spatial_cv(df, bands, categories, blocks, uni=None):
-    """09's spatial CV loop; also scores uniform cells by the fold model whose
-    test blocks contain them (uni = (DataFrame, block ids))."""
-    X, _, _ = s09.encode(df, bands, categories)
-    y = df["label"].to_numpy()
-    oof, aucs = np.full(len(y), np.nan), []
-    u_score = None
-    if uni is not None:
-        Xu, _, _ = s09.encode(uni[0], bands, categories)
-        u_score = np.full(len(Xu), np.nan)
-    for train, test in GroupKFold(s09.N_FOLDS).split(X, y, blocks):
-        model = s09.new_model().fit(X[train], y[train])
-        oof[test] = model.predict_proba(X[test])[:, 1]
-        aucs.append(roc_auc_score(y[test], oof[test]))
-        if uni is not None:
-            m = np.isin(uni[1], np.unique(blocks[test]))
-            if m.any():
-                u_score[m] = model.predict_proba(Xu[m])[:, 1]
-    return np.array(aucs), oof, u_score
 
 
 def sus_row(name, df, aucs, oof, note):
@@ -137,7 +115,7 @@ def tier1():
     stored = pd.read_csv(s09.OUT_METRICS)
     ref = stored[(stored.cv == "spatial_groupkfold")
                  & (stored.fold == "mean")].auc.iloc[0]
-    main_auc, main_oof, u_score = spatial_cv(
+    main_auc, main_oof, u_score = r17.spatial_cv(
         df, bands, categories, df.block_id.to_numpy(),
         (uni, uni.block_id.to_numpy()))
     rows.append(sus_row("blocks_5km (main)", df, main_auc, main_oof,
@@ -147,7 +125,7 @@ def tier1():
     # 1 larger blocks
     for km in (10, 20):
         b = block_ids(df, km)
-        aucs, oof, _ = spatial_cv(df, bands, categories, b)
+        aucs, oof, _ = r17.spatial_cv(df, bands, categories, b)
         rows.append(sus_row(f"blocks_{km}km", df, aucs, oof, ""))
         rows[-1]["blocks"] = len(set(b))
 
@@ -156,7 +134,7 @@ def tier1():
     dup = (df.label == 1).to_numpy() & pd.DataFrame(
         {"r": r, "c": c, "l": df.label}).duplicated().to_numpy()
     d2 = df[~dup].reset_index(drop=True)
-    aucs, oof, _ = spatial_cv(d2, bands, categories, d2.block_id.to_numpy())
+    aucs, oof, _ = r17.spatial_cv(d2, bands, categories, d2.block_id.to_numpy())
     rows.append(sus_row("dedup_cells", d2, aucs, oof,
                         f"{int(dup.sum())} duplicate landslides removed"))
 
@@ -164,7 +142,7 @@ def tier1():
     d4 = df.copy()
     flat = (d4.slope < FLAT_SLOPE).to_numpy()
     d4.loc[flat, ["eastness", "northness"]] = 0.0
-    aucs, oof, _ = spatial_cv(d4, bands, categories, d4.block_id.to_numpy())
+    aucs, oof, _ = r17.spatial_cv(d4, bands, categories, d4.block_id.to_numpy())
     rows.append(sus_row("flat_aspect_fixed", d4, aucs, oof,
                         f"{int(flat.sum())} samples with slope < 1 deg "
                         f"({int((flat & (df.label == 1)).sum())} landslides)"))

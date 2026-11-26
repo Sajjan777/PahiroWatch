@@ -39,7 +39,7 @@ FIRST_HOUR, LAST_HOUR, STEP = 30, 192, 6
 
 def main():
     g = pd.read_csv(GFS_FILE)
-    g["run_date"] = s08.parse_dates(g["run_date"])
+    g["run_date"] = config.parse_dates(g["run_date"])
     expected = set(range(FIRST_HOUR, LAST_HOUR + 1, STEP))
     counts = g.groupby(["run_date", "district"]).forecast_hours.apply(set)
     bad = counts[counts.apply(lambda s: s != expected)]

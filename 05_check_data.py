@@ -10,7 +10,7 @@ import pandas as pd
 import config
 
 GEE_FILES = ["terrain_30m.tif", "landcover_30m.tif", "rain_monsoon_totals.tif",
-             "rain_monthly_climatology.tif", "rain_daily_points.csv"]
+             "rain_daily_points.csv"]
 
 
 def status(ok, label, detail=""):
@@ -25,22 +25,8 @@ def first_vector(folder: Path):
     return None
 
 
-def read_bgs_points(folder: Path):
-    """BGS ships the inventory as a tab-delimited .txt (title line, then a
-    header) with POINT_X/POINT_Y in UTM 45N. Fall back to vector files."""
-    for txt in sorted(folder.rglob("*.txt")):
-        df = pd.read_csv(txt, sep="\t", skiprows=1, encoding="latin-1")
-        df = df.loc[:, ~df.columns.str.startswith("Unnamed")]
-        if {"POINT_X", "POINT_Y"} <= set(df.columns):
-            return gpd.GeoDataFrame(
-                df, geometry=gpd.points_from_xy(df.POINT_X, df.POINT_Y),
-                crs=config.TARGET_CRS)
-    path = first_vector(folder)
-    return None if path is None else gpd.read_file(path)
-
-
 def check_bgs(district):
-    points = read_bgs_points(config.RAW / "bgs_landslides")
+    points = config.read_bgs_points()
     if points is None:
         status(False, "BGS monsoon landslide inventory", "not downloaded yet")
         return
@@ -76,7 +62,7 @@ def check_bipad():
         print(years.value_counts().sort_index().to_string())
     tier = 2 if (date_col and has_location and len(df) >= 50) else 1
     print(f"\n     => Plan for Tier {tier} "
-          f"({'weekly/monthly' if tier == 2 else 'seasonal'} model)")
+          f"({'weekly' if tier == 2 else 'seasonal'} model)")
 
 
 def main():

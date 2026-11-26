@@ -32,7 +32,7 @@ FULL_DAY = 48                      # half-hour images per complete UTC day
 
 def main():
     d = pd.concat([pd.read_csv(f) for f in IMERG_FILES], ignore_index=True)
-    d["date"] = s08.parse_dates(d["date"])
+    d["date"] = config.parse_dates(d["date"])
     if d.duplicated(["date", "district"]).any():
         raise SystemExit("Duplicate district-days in the IMERG files")
     partial = d.n_images < FULL_DAY
@@ -49,8 +49,8 @@ def main():
                  .asfreq("D"))
         daily = daily.loc[:daily["rain"].last_valid_index()]
         daily["rain_point_max"] = float("nan")
-        tables.append(s08.build(daily, bp[bp["district"] == name], "W-SUN",
-                                "week").assign(district=name))
+        tables.append(s08.build(daily, bp[bp["district"] == name])
+                      .assign(district=name))
     out = pd.concat(tables, ignore_index=True)
     out.insert(0, "district", out.pop("district"))
     out = out.round(2)

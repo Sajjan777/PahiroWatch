@@ -6,22 +6,18 @@ landslide risk score from terrain, land cover, geology, rainfall and past
 landslide records.
 
 Scripts collect the data (steps 1–5), prepare it (6–8), train the models and
-build the risk maps (9–12), make report figures (13) and run an interactive
+build the risk maps (9–12), make figures (13) and run an interactive
 dashboard (14). Run them in order. Steps 1, 2, 3 and 5 are automatic; the BGS
 files (and BIPAD, if its API doesn't respond) are downloaded by hand.
-A summary of the results is at the end of this file.
-
-The first version of the project covered Sindhupalchok only. Its outputs are
-archived in `data/processed_sindhupalchok/`, `figures_sindhupalchok/`,
-`data/raw/gee_sindhupalchok/` and
-`data/raw/bipad_landslide_incidents_sindhupalchok.csv`.
+A summary of the results is at the end of this file. Shared settings
+(districts, paths, class cut-offs, colours, small helpers) live in `config.py`.
 
 | # | Data | Source | How |
 |---|------|--------|-----|
 | 1 | District boundaries (6) | geoBoundaries (Nepal ADM2) | `01_boundary.py` |
 | 2 | Elevation, slope, aspect (30 m) | Copernicus DEM GLO-30 | `02_gee_layers.py` |
 | 2 | Land cover (30 m) | ESA WorldCover 2021 | `02_gee_layers.py` |
-| 2 | Rainfall: yearly monsoon totals, monthly averages, daily values | CHIRPS | `02_gee_layers.py` |
+| 2 | Rainfall: yearly monsoon totals, daily values | CHIRPS | `02_gee_layers.py` |
 | 3 | Roads, rivers, buildings, settlements, schools, clinics, hospitals | OpenStreetMap | `03_osm.py` |
 | 4 | Dated landslide incidents | BIPAD portal | `04_bipad.py` or manual |
 | M | Landslide inventory 1988–2018 | British Geological Survey | manual |
@@ -127,9 +123,9 @@ cross-validation.
 ```
 python 08_trigger_series.py
 ```
-Writes `data/processed/trigger_weekly.csv` (4,854 district-weeks) and
-`trigger_monthly.csv` (1,110 district-months), `district` column first:
-district-mean rainfall (period totals, wettest 1- and 3-day, 7–90-day
+Writes `data/processed/trigger_weekly.csv` (4,854 district-weeks),
+`district` column first: district-mean rainfall (weekly totals, wettest 1- and
+3-day, 7–90-day
 antecedent totals) and BIPAD incident counts matched by district.
 
 ## Modelling and maps
@@ -181,7 +177,7 @@ area, same cut-offs in every district), `risk_class_<week>.tif` (4 classes),
 clinics/hospitals, settlements, road km per class, for "All" and each
 district) and `bipad_susceptibility_check.csv`.
 
-**Step 13: report figures**
+**Step 13: figures**
 ```
 python 13_figures.py [DATE]
 ```
@@ -206,7 +202,8 @@ Separate scripts; they never change the main outputs (all new files end in
 ```
 python 02b_gee_soil.py                    3 GEE exports → Drive folder PahiroWatch_soil
                                           (download by hand to data/raw/gee_soil/)
-python 06b_soil_features.py               17-band stack features_30m_soil.tif (~11 min)
+python 06b_soil_features.py               17-band stack features_30m_soil.tif (~11 min; deleted
+                                          after use to save 1 GB, rerun to rebuild)
 python 07b_susceptibility_samples_soil.py same sample rows + clay, sand, bulk density, TWI
 python 08b_soil_moisture_weekly.py        weekly table + ERA5-Land soil moisture
 python 09b_train_susceptibility_soil.py   Tier 1: current 13 / 13 + TWI / all 17 (~5 min)
@@ -223,7 +220,8 @@ python 02c_gee_round2.py                    GEE exports → Drive folder PahiroW
                                             Hansen loss year, IMERG daily (4 CSVs),
                                             GFS Sunday runs (download to data/raw/gee_round2/)
 python 03c_hazard_downloads.py              USGS ShakeMaps (2 events) + GEM active faults
-python 06c_quake_features.py                19-band stack features_30m_quake.tif (~9 min)
+python 06c_quake_features.py                19-band stack features_30m_quake.tif (~9 min; deleted
+                                            after use to save 1.2 GB, rerun to rebuild)
 python 07c_susceptibility_samples_quake.py  same sample rows + 6 new columns
 python 08c_imerg_weekly.py                  weekly table from IMERG
 python 08d_gfs_forecast_weekly.py           GFS forecast inputs for the test weeks
@@ -234,8 +232,7 @@ python 10c_train_trigger_round2.py          Tier 2 e-f + features_comparison_rou
 **Extra test: timed landslide records (optional, 2026-11-25)**
 
 Checks the models against landslides with a known failure window instead of
-BIPAD ward centres. New files end in `_timed` (plus
-`bgs_landslides_dated.gpkg`, `landslides_timed.gpkg`,
+BIPAD ward centres. New files end in `_timed` (plus `landslides_timed.gpkg`,
 `chirps_daily_timed.csv`, `timed_landslide_tests.csv`). Nothing is retrained.
 Raw downloads (no login): NGDC 166966 polygons →
 `data/raw/bgs_polygons_166966/`, Zenodo 7970874 →
@@ -276,7 +273,7 @@ data/
     features_30m.tif     13-band 30 m predictor stack (step 6)
     feature_legend.csv   land cover / geology codes
     susceptibility_samples.csv   Tier 1 training table (step 7)
-    trigger_weekly.csv, trigger_monthly.csv   Tier 2 tables (step 8)
+    trigger_weekly.csv   Tier 2 table (step 8)
     susceptibility_30m.tif, susceptibility_cv_metrics.csv,
       susceptibility_importance.csv            step 9
     trigger_metrics.csv, trigger_coefficients.csv,
@@ -284,14 +281,14 @@ data/
     risk_<week>.tif                            step 11
     susceptibility_class_30m.tif, risk_class_<week>.tif, class_legend.csv,
       exposure_by_class.csv, bipad_susceptibility_check.csv   step 12
-    *_soil.tif, *_soil.csv, soil_comparison.csv   soil test (02b-10b)
+    *_soil.csv, soil_comparison.csv            soil test (02b-10b)
     *_quake.*, *_imerg.csv, *_forecast.csv,
       features_comparison_round2.csv           round-2 test (02c-10c)
+    *_timed.*, landslides_timed.gpkg, timed_landslide_tests.csv   timed test (15-16)
+    robustness*_robust.csv                     robustness tests (17-18)
 figures/
   fig1_susceptibility_classes.png ... fig5_bipad_check.png    step 13
-PahiroWatch_report.docx                  six-district report
-PahiroWatch_project_documentation.html   detailed documentation (browser)
-*_sindhupalchok/                         archived single-district version
+  fig_rain_failure_vs_control_timed.png                        step 16b
 ```
 
 ## Data in the study area

@@ -37,14 +37,8 @@ import config
 
 SUS_FILE = config.PROCESSED / "susceptibility_30m.tif"
 PRED_FILE = config.PROCESSED / "trigger_weekly_predictions.csv"
-DEFAULT_WEEK = "2026-07-13"
 TOP_SHARES = (0.10, 0.20, 0.30)   # report area thresholds of the risk index
 CELL_KM2 = 0.03 * 0.03
-
-
-def week_start(date_text):
-    day = pd.Timestamp(date_text).normalize()
-    return (day - pd.Timedelta(days=day.weekday())).date()
 
 
 def bipad_in_week(start):
@@ -68,7 +62,7 @@ def week_rows(pred, week):
 
 
 def main():
-    week = week_start(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_WEEK)
+    week = config.week_start(sys.argv[1] if len(sys.argv) > 1 else config.DEFAULT_WEEK)
     pred = pd.read_csv(PRED_FILE, parse_dates=["week_start"])
     pred["week_start"] = pred.week_start.dt.date
     rows = week_rows(pred, week)

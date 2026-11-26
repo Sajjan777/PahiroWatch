@@ -62,10 +62,13 @@ HIGH_LANDCOVER = (70, 100)          # snow/ice, moss/lichen
 N_UNIFORM = 20_000
 N_BOOT = 2000
 BLOCK_WEEKS = 4
-BASE = ["elevation", "slope", "eastness", "northness", "plan_curv",
-        "profile_curv", "relief_330m", "landcover", "geology", "dist_road_m",
-        "dist_river_m", "buildings_per_km2", "rain_monsoon_mean_mm"]
-drop = lambda *cols: [b for b in BASE if b not in cols]
+BASE = config.FEATURE_BANDS
+
+
+def drop(*cols):
+    return [b for b in BASE if b not in cols]
+
+
 SUS_VARIANTS = {
     "current_13": (BASE, False),
     "no_high_cells": (BASE, True),
@@ -97,26 +100,35 @@ def uniform_cells(bands):
     return df
 
 
-def run_sus(name, bands, high_filter, df, uni, categories):
-    if high_filter:
-        keep = ~((df.elevation > HIGH_M) | df.landcover.isin(HIGH_LANDCOVER))
-        df = df[keep.to_numpy()].reset_index(drop=True)
+def spatial_cv(df, bands, categories, blocks, uni=None):
+    """09's spatial CV loop (GroupKFold, same RF). Also scores uniform cells
+    with the fold model whose test blocks contain them (uni = (DataFrame,
+    block ids)). Returns per-fold AUCs, out-of-fold scores, uniform scores."""
     X, _, _ = s09.encode(df, bands, categories)
     y = df["label"].to_numpy()
-    blocks = df["block_id"].to_numpy()
-    Xu, _, _ = s09.encode(uni, bands, categories)
-    u_blocks = uni["block_id"].to_numpy()
-    u_score = np.full(len(uni), np.nan)
-
-    oof, aucs = np.full(len(y), np.nan), []
+    oof, aucs, u_score = np.full(len(y), np.nan), [], None
+    if uni is not None:
+        Xu, _, _ = s09.encode(uni[0], bands, categories)
+        u_score = np.full(len(Xu), np.nan)
     for train, test in GroupKFold(s09.N_FOLDS).split(X, y, blocks):
         model = s09.new_model().fit(X[train], y[train])
         oof[test] = model.predict_proba(X[test])[:, 1]
         aucs.append(roc_auc_score(y[test], oof[test]))
-        in_test = np.isin(u_blocks, np.unique(blocks[test]))
-        if in_test.any():
-            u_score[in_test] = model.predict_proba(Xu[in_test])[:, 1]
-    aucs = np.array(aucs)
+        if uni is not None:
+            in_test = np.isin(uni[1], np.unique(blocks[test]))
+            if in_test.any():
+                u_score[in_test] = model.predict_proba(Xu[in_test])[:, 1]
+    return np.array(aucs), oof, u_score
+
+
+def run_sus(name, bands, high_filter, df, uni, categories):
+    if high_filter:
+        keep = ~((df.elevation > HIGH_M) | df.landcover.isin(HIGH_LANDCOVER))
+        df = df[keep.to_numpy()].reset_index(drop=True)
+    y = df["label"].to_numpy()
+    aucs, oof, u_score = spatial_cv(df, bands, categories,
+                                    df["block_id"].to_numpy(),
+                                    (uni, uni["block_id"].to_numpy()))
     row = {"variant": name, "n_predictors": len(bands),
            "samples": len(y), "landslides": int(y.sum()),
            "spatial_auc_mean": aucs.mean(), "spatial_auc_std": aucs.std(),

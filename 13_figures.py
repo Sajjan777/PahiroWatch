@@ -29,10 +29,7 @@ matplotlib.use("Agg")
 FIG = config.ROOT / "figures"
 FIG.mkdir(exist_ok=True)
 P = config.PROCESSED
-DEFAULT_WEEK = "2026-07-13"
-
-RAMP = ["#fee5d9", "#fcae91", "#ef3b2c", "#b21218", "#67000d"]  # classes 1-5
-RISK_COLORS = [RAMP[0], RAMP[2], RAMP[3], RAMP[4]]              # risk 1-4
+RAMP, RISK_COLORS = config.RAMP, config.RISK_COLORS   # classes 1-5, risk 1-4
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 INK, INK2, MUTED = "#0b0b0b", "#52514e", "#898781"
 GRID, AXIS = "#e1e0d9", "#c3c2b7"
@@ -44,11 +41,6 @@ plt.rcParams.update({
     "axes.titlesize": 11, "axes.titleweight": "bold", "axes.titlelocation": "left",
     "savefig.dpi": 300, "savefig.bbox": "tight", "figure.facecolor": "white",
 })
-
-
-def week_start(date_text):
-    day = pd.Timestamp(date_text).normalize()
-    return (day - pd.Timedelta(days=day.weekday())).date()
 
 
 PLOT_STEP = 2      # draw maps at 60 m (nearest) to keep memory low
@@ -195,7 +187,7 @@ def fig_bipad(out):
 
 
 def main():
-    week = week_start(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_WEEK)
+    week = config.week_start(sys.argv[1] if len(sys.argv) > 1 else config.DEFAULT_WEEK)
     legend = pd.read_csv(P / "class_legend.csv")
     sus_labels = legend[legend.raster == "susceptibility_class"].label.tolist()
     risk_labels = legend[legend.raster == "risk_class"].label.tolist()

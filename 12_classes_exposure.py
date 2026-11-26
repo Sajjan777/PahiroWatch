@@ -56,23 +56,9 @@ OUT_LEGEND = config.PROCESSED / "class_legend.csv"
 OUT_EXPOSURE = config.PROCESSED / "exposure_by_class.csv"
 OUT_BIPAD = config.PROCESSED / "bipad_susceptibility_check.csv"
 
-DEFAULT_WEEK = "2026-07-13"
-SUS_AREA_CUTS = (0.40, 0.70, 0.80, 0.90)       # cumulative area shares
-SUS_LABELS = {1: "Very low", 2: "Low", 3: "Moderate", 4: "High",
-              5: "Very high"}
-TRIGGER_QUANTILE = 0.67
-RISK_LABELS = {1: "Low", 2: "Moderate", 3: "High", 4: "Very high"}
 SUS_TO_RISK_ELEVATED = {1: 1, 2: 1, 3: 2, 4: 3, 5: 4}
-# same filter as 06_features.py
-NOT_MOTORABLE = {"path", "footway", "steps", "pedestrian", "bridleway",
-                 "cycleway", "corridor", "via_ferrata", "proposed", "None"}
 ROAD_STEP_M = 30.0
 CELL_KM2 = 0.03 * 0.03
-
-
-def week_start(date_text):
-    day = pd.Timestamp(date_text).normalize()
-    return (day - pd.Timedelta(days=day.weekday())).date()
 
 
 def write_class(path, data, profile, description):
@@ -108,7 +94,7 @@ def road_points(roads):
 def load_osm(crs):
     read = lambda layer: gpd.read_file(config.OSM_FILE, layer=layer).to_crs(crs)
     roads = read("roads")
-    roads = roads[~roads["highway"].isin(NOT_MOTORABLE)
+    roads = roads[~roads["highway"].isin(config.NOT_MOTORABLE)
                   & roads.geom_type.str.contains("Line")]
     fac = read("facilities")
     pts = {
@@ -148,13 +134,13 @@ def exposure(scheme, cls, labels, transform, pts, road, codes):
 
 
 def main():
-    week = week_start(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_WEEK)
+    week = config.week_start(sys.argv[1] if len(sys.argv) > 1 else config.DEFAULT_WEEK)
     with rasterio.open(SUS_FILE) as src:
         sus, profile, transform = src.read(1), src.profile, src.transform
     valid = ~np.isnan(sus)
 
     # --- 1. susceptibility classes
-    cuts = np.quantile(sus[valid], SUS_AREA_CUTS)
+    cuts = np.quantile(sus[valid], config.SUS_AREA_CUTS)
     sus_cls = np.zeros(sus.shape, dtype="uint8")
     sus_cls[valid] = np.digitize(sus[valid], cuts) + 1
     write_class(OUT_SUS_CLASS, sus_cls, profile, "susceptibility_class")
@@ -168,11 +154,11 @@ def main():
     if rows.empty:
         raise SystemExit(f"Week {week} not in {PRED_FILE.name} (covers "
                          f"{pred.week_start.min()} to {pred.week_start.max()}).")
-    p_cut = float(pred.p_adjusted.quantile(TRIGGER_QUANTILE))
+    p_cut = float(pred.p_adjusted.quantile(config.TRIGGER_QUANTILE))
     pred["elevated"] = pred.p_adjusted >= p_cut
     rates = pred.groupby("elevated").any_incident.agg(["size", "mean"])
     print(f"\nTrigger cut-off p_adjusted >= {p_cut:.3f} "
-          f"({TRIGGER_QUANTILE:.0%} percentile of all district-weeks):")
+          f"({config.TRIGGER_QUANTILE:.0%} percentile of all district-weeks):")
     print(f"  Low weeks      {rates.loc[False, 'size']:5d}, "
           f"{rates.loc[False, 'mean']:.1%} had an incident")
     print(f"  Elevated weeks {rates.loc[True, 'size']:5d}, "
@@ -194,7 +180,7 @@ def main():
         tags[f"p_adjusted_{name}"] = f"{p:.4f}"
         tags[f"trigger_{name}"] = "elevated" if elevated else "low"
         mapping = (SUS_TO_RISK_ELEVATED if elevated
-                   else {k: 1 for k in SUS_LABELS})
+                   else {k: 1 for k in config.SUS_LABELS})
         in_d = codes == d_code
         for s, r in mapping.items():
             risk_cls[in_d & (sus_cls == s)] = r
@@ -205,19 +191,19 @@ def main():
                         **tags)
 
     legend = pd.concat([
-        pd.DataFrame({"raster": "susceptibility_class", "class": list(SUS_LABELS),
-                      "label": list(SUS_LABELS.values())}),
-        pd.DataFrame({"raster": "risk_class", "class": list(RISK_LABELS),
-                      "label": list(RISK_LABELS.values())})])
+        pd.DataFrame({"raster": "susceptibility_class", "class": list(config.SUS_LABELS),
+                      "label": list(config.SUS_LABELS.values())}),
+        pd.DataFrame({"raster": "risk_class", "class": list(config.RISK_LABELS),
+                      "label": list(config.RISK_LABELS.values())})])
     legend.to_csv(OUT_LEGEND, index=False)
 
     # --- 3. exposure
     print("\nReading OSM layers for exposure ...")
     pts, road = load_osm(profile["crs"])
     exp = pd.concat([
-        exposure("susceptibility", sus_cls, SUS_LABELS, transform, pts, road,
+        exposure("susceptibility", sus_cls, config.SUS_LABELS, transform, pts, road,
                  codes),
-        exposure(f"risk_{week}", risk_cls, RISK_LABELS, transform, pts, road,
+        exposure(f"risk_{week}", risk_cls, config.RISK_LABELS, transform, pts, road,
                  codes)])
     exp.to_csv(OUT_EXPOSURE, index=False)
     print("\nExposure by class (whole study area):")
@@ -258,7 +244,7 @@ def main():
                      & (exp.district == "All")].set_index("class").area_km2
     area_share = area_share / area_share.sum()
     summary = pd.DataFrame({
-        "label": pd.Series(SUS_LABELS),
+        "label": pd.Series(config.SUS_LABELS),
         "area_share": area_share,
         "incidents_share": ins["class"].value_counts(normalize=True),
         "locations_share": loc["class"].value_counts(normalize=True),

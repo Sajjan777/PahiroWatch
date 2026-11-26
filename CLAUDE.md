@@ -1,13 +1,16 @@
 # PahiroWatch — project context for Claude
 
-Capstone ML project: **location-specific landslide risk forecasting for
-Sindhupalchok District, Nepal**, scoring risk for every 30 m cell from
+Capstone ML project: **location-specific landslide risk forecasting for six
+districts of Bagmati Province, Nepal** (Sindhupalchok, Dolakha, Rasuwa,
+Nuwakot, Kavrepalanchok, Dhading), scoring risk for every 30 m cell from
 terrain, land cover, geology, rainfall and past landslide records.
 
-Status (2026-11-23): **six-district version (see IN PROGRESS section, now
-complete) DONE: data, models, maps, figures, dashboard, README, report,
-backup.** Remaining for the user: fill in name/institution, review the
-report, copy the backup off this PC.
+Status (2026-11-26): **six-district version DONE: data, models, maps,
+figures, dashboard, README, extra tests.** Project was CLEANED 2026-11-26
+(user: "only keep what is needed to run"): see "Cleanup 2026-11-26" at the
+end. Notes further down that mention reports, docs HTML, the Sindhupalchok
+archive, the monthly table or the climatology raster are history; those
+files are gone. Remaining for the user: copy a backup off this PC.
 
 ## Working rules (from the user)
 
@@ -17,11 +20,11 @@ report, copy the backup off this PC.
 - Never make up data or create placeholder files. If something can't be
   downloaded or done, say so.
 - Don't commit or upload anything anywhere. (One exception the user asked
-  for, 2026-11-23: `PahiroWatch_project_documentation.html` + 5 figures
-  published as a claude.ai artifact (created private; by 2026-11-25 it was
-  shared with the user's org — user can check the sharing setting at
-  claude.ai), https://claude.ai/artifact/JGDxJHxj7WGtazFqcnQP2E. Republish
-  from the same file to update it. Nothing else is uploaded.)
+  for, 2026-11-23: project documentation published as a claude.ai artifact,
+  shared with the user's org (v10, 2026-11-26),
+  https://claude.ai/artifact/JGDxJHxj7WGtazFqcnQP2E. Its local source HTML
+  was deleted in the 2026-11-26 cleanup; to update it, read the artifact
+  first and publish to its url. Nothing else is uploaded.)
   Second exception (user OK 2026-11-26): a LOCAL git repo for code + docs
   only (data, .venv, cache, large binaries ignored); no remote, never push.
 - The user asks for clear, numbered step-by-step instructions whenever they
@@ -70,7 +73,7 @@ report, copy the backup off this PC.
 | `05_check_data.py` | readiness report, BGS count in district, tier suggestion | console |
 | `06_features.py` | 13-band 30 m predictor stack | `data/processed/features_30m.tif`, `feature_legend.csv` |
 | `07_susceptibility_samples.py` | Tier 1 training table | `data/processed/susceptibility_samples.csv` |
-| `08_trigger_series.py` | Tier 2 weekly + monthly tables | `data/processed/trigger_weekly.csv`, `trigger_monthly.csv` |
+| `08_trigger_series.py` | Tier 2 weekly table | `data/processed/trigger_weekly.csv` |
 | `09_train_susceptibility.py` | Tier 1 Random Forest, spatial CV (GroupKFold by block), permutation importance, map (~1 min) | `data/processed/susceptibility_30m.tif`, `susceptibility_cv_metrics.csv`, `susceptibility_importance.csv` |
 | `10_train_trigger.py` | Tier 2 weekly logistic, time split 2011–22 / 2023–26, 5 variants (seconds) | `data/processed/trigger_metrics.csv`, `trigger_coefficients.csv`, `trigger_weekly_predictions.csv` |
 | `11_risk_map.py [DATE]` | risk = susceptibility × `p_adjusted` for one week (default 2026-07-13; only weeks with observed rain) | `data/processed/risk_<week_start>.tif` |
@@ -384,3 +387,23 @@ Remaining → 22). Local git repo (code + docs, data ignored), first commit
 b779db8. OSM pbf of 2026-11-19 is gone (not archived; not re-downloaded
 because a new extract would not match). Checksums: only README, report,
 docs html changed.
+
+## Cleanup 2026-11-26 (user: keep only what is needed, remove redundancy)
+Deleted: cache/ (old osmnx Overpass cache), __pycache__/, Sindhupalchok
+archive (data/processed_sindhupalchok, data/raw/gee_sindhupalchok,
+figures_sindhupalchok, bipad_..._sindhupalchok.csv), all Word reports,
+progress notes and docs HTML (user: "I do not need report"),
+features_30m_soil.tif and features_30m_quake.tif (rebuild with 06b/06c),
+bgs_landslides_dated.gpkg, trigger_monthly.csv, rain_monthly_climatology.tif
+(none were read by any script). Old reports/docs remain in git history
+(commit b779db8).
+Code: shared settings/helpers moved to config.py (FEATURE_BANDS,
+NOT_MOTORABLE, DEFAULT_WEEK, SUS_AREA_CUTS, SUS_LABELS, RISK_LABELS,
+TRIGGER_QUANTILE, RAMP, RISK_COLORS, week_start, parse_dates,
+read_bgs_points); 08 writes weekly only (build(daily, bp)); 02 no longer
+exports the climatology; 17 has spatial_cv(), reused by 18.
+Verified: re-ran 05, 07, 08, 08b, 08c, 08d, 11, 12, 13, 16, 17, 18; all 90
+data/figure files byte-identical (16's gpkg identical in content, only the
+GPKG timestamp differed, original restored); dashboard: 56 callback calls OK.
+Backup zips in C:/Users/LOQ/Documents (11-19, 11-23) are outside the project
+and were not touched.

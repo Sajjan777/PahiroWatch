@@ -65,7 +65,6 @@ N_BOOT = 2000
 SEED = 42
 N_RANDOM = 10_000
 EXCLUDE_M = 250
-TRIGGER_QUANTILE = 0.67        # step 12 rule
 FEATS = ["rain_total_mm", "rain_max_3d_mm", "rain_prior_30d_mm"]
 
 t10 = importlib.import_module("10_train_trigger")
@@ -204,7 +203,7 @@ def test_a(timed):
 # ---------------------------------------------------------------- Test B
 def test_b(timed):
     pred = pd.read_csv(t10.OUT_PRED, parse_dates=["week_start"])
-    cut = float(pred.p_adjusted.quantile(TRIGGER_QUANTILE))
+    cut = float(pred.p_adjusted.quantile(config.TRIGGER_QUANTILE))
     pred["elevated"] = pred.p_adjusted >= cut
     m = pred[pred.year.isin(YEARS) & pred.month.between(
         *config.MONSOON_MONTHS)].copy()

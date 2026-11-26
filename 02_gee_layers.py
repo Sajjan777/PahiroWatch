@@ -95,19 +95,7 @@ def main():
     export_image(seasonal.toFloat(), "rain_monsoon_totals", roi,
                  config.CHIRPS_SCALE)
 
-    # 4. Monthly climatology: average total rain per calendar month
-    y0, y1 = config.CLIMATOLOGY_YEARS
-    n_years = y1 - y0 + 1
-    climatology = ee.Image.cat([
-        chirps.filter(ee.Filter.calendarRange(y0, y1, "year"))
-              .filter(ee.Filter.calendarRange(m, m, "month"))
-              .sum().divide(n_years).rename(f"month_{m:02d}")
-        for m in range(1, 13)
-    ])
-    export_image(climatology.toFloat(), "rain_monthly_climatology", roi,
-                 config.CHIRPS_SCALE)
-
-    # 5. Daily rainfall at every CHIRPS pixel (for weekly and monthly models)
+    # 4. Daily rainfall at every CHIRPS pixel (for the weekly trigger model)
     def sample_day(img):
         day = img.date().format("YYYY-MM-dd")
         return img.sample(region=roi, scale=config.CHIRPS_SCALE,

@@ -26,19 +26,6 @@ BLOCK_KM = 5           # spatial CV block size
 SEED = 42
 
 
-def read_bgs_points():
-    """Same reader as 05_check_data.py: tab-delimited .txt, UTM 45N."""
-    folder = config.RAW / "bgs_landslides"
-    for txt in sorted(folder.rglob("*.txt")):
-        df = pd.read_csv(txt, sep="\t", skiprows=1, encoding="latin-1")
-        df = df.loc[:, ~df.columns.str.startswith("Unnamed")]
-        if {"POINT_X", "POINT_Y"} <= set(df.columns):
-            return gpd.GeoDataFrame(
-                df, geometry=gpd.points_from_xy(df.POINT_X, df.POINT_Y),
-                crs=config.TARGET_CRS)
-    raise SystemExit("BGS inventory not found in data/raw/bgs_landslides/")
-
-
 def sample_features(src, xs, ys):
     values = np.array(list(src.sample(zip(xs, ys))), dtype="float32")
     return pd.DataFrame(values, columns=list(src.descriptions))
@@ -47,7 +34,9 @@ def sample_features(src, xs, ys):
 def main():
     rng = np.random.default_rng(SEED)
     district = gpd.read_file(config.BOUNDARY_FILE).to_crs(config.TARGET_CRS)
-    bgs = read_bgs_points()
+    bgs = config.read_bgs_points()
+    if bgs is None:
+        raise SystemExit("BGS inventory not found in data/raw/bgs_landslides/")
     pos = gpd.sjoin(bgs, district[["district", "geometry"]],
                     predicate="within").drop(columns="index_right")
     print(f"BGS landslides inside the study area: {len(pos):,}")

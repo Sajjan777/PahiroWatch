@@ -26,19 +26,8 @@ DIST_COL = "district"
 NAME_FIX = {"Kabherepalanchok": "Kavrepalanchok"}
 
 
-def parse_dates(series):
-    """GEE writes YYYY-MM-DD; a copy re-saved by Excel has M/D/YYYY
-    (same rule as 08_trigger_series.py)."""
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
-        try:
-            return pd.to_datetime(series, format=fmt)
-        except ValueError:
-            continue
-    raise ValueError(f"unrecognised date format in {SM_CSV.name}")
-
-
 sm = pd.read_csv(SM_CSV)
-sm["date"] = parse_dates(sm["date"])
+sm["date"] = config.parse_dates(sm["date"])
 sm[DIST_COL] = sm[DIST_COL].replace(NAME_FIX)
 wk = pd.read_csv(WEEKLY_IN, parse_dates=[WEEK_COL])
 

@@ -51,18 +51,14 @@ import config
 trig = importlib.import_module("10_train_trigger")   # same model code as step 10
 
 P = config.PROCESSED
-DEFAULT_WEEK = "2026-07-13"
 DISPLAY_FACTOR = 4                       # 30 m -> 120 m for display
 ALL_STEP = 2                             # all-district view: 240 m
-SUS_AREA_CUTS = (0.40, 0.70, 0.80, 0.90)  # as in 12_classes_exposure.py
-TRIGGER_QUANTILE = 0.67
 ALL = "All"
 NAMES = list(config.DISTRICTS)
 CODE = {n: i + 1 for i, n in enumerate(NAMES)}
 
-# colours (same as 13_figures.py)
-RAMP = ["#fee5d9", "#fcae91", "#ef3b2c", "#b21218", "#67000d"]
-RISK_COLORS = [RAMP[0], RAMP[2], RAMP[3], RAMP[4]]
+# colours (shared with 13_figures.py)
+RAMP, RISK_COLORS = config.RAMP, config.RISK_COLORS
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 # categorical palette slots 1-6, fixed per district (colour follows the entity)
 DIST_COLOR = dict(zip(config.DISTRICTS, ["#2a78d6", "#eb6834", "#1baf7a",
@@ -70,8 +66,8 @@ DIST_COLOR = dict(zip(config.DISTRICTS, ["#2a78d6", "#eb6834", "#1baf7a",
 RAMP_SCALE = [[k / 4, c] for k, c in enumerate(RAMP)]   # continuous version of RAMP
 INK, INK2, MUTED, GRID, AXIS = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 PAGE, CARD = "#f9f9f7", "#ffffff"
-SUS_LABELS = ["Very low", "Low", "Moderate", "High", "Very high"]
-RISK_LABELS = ["Low", "Moderate", "High", "Very high"]
+SUS_LABELS = list(config.SUS_LABELS.values())
+RISK_LABELS = list(config.RISK_LABELS.values())
 FONT = "Segoe UI, Arial, sans-serif"
 
 
@@ -87,7 +83,7 @@ def block_mean(a, f):
 with rasterio.open(P / "susceptibility_30m.tif") as src:
     SUS30 = src.read(1)
     T = src.transform
-CUTS = np.quantile(SUS30[~np.isnan(SUS30)], SUS_AREA_CUTS)
+CUTS = np.quantile(SUS30[~np.isnan(SUS30)], config.SUS_AREA_CUTS)
 SUS = block_mean(SUS30, DISPLAY_FACTOR).astype("float32")
 _codes30 = config.district_codes(SUS30.shape, T)
 del SUS30
@@ -133,7 +129,7 @@ WEEKLY = trig.load_weekly()              # adds the district 0/1 columns
 PRED = pd.read_csv(P / "trigger_weekly_predictions.csv", parse_dates=["week_start"])
 PRED = PRED.merge(WEEKLY[["district", "week_start", "rain_max_3d_mm", "rain_prior_30d_mm"]],
                   on=["district", "week_start"], how="left")
-P_CUT = float(PRED.p_adjusted.quantile(TRIGGER_QUANTILE))
+P_CUT = float(PRED.p_adjusted.quantile(config.TRIGGER_QUANTILE))
 _elev = PRED.p_adjusted >= P_CUT
 RATE_ELEV, RATE_LOW = PRED.any_incident[_elev].mean(), PRED.any_incident[~_elev].mean()
 METRICS = pd.read_csv(P / "trigger_metrics.csv")
@@ -928,7 +924,7 @@ tab_forecast = html.Div([
             html.Div(id="observed-box", children=[
                 html.Div("Week (Monday start · mean rain · incidents)",
                          style={**label_style, "marginTop": "12px"}),
-                dcc.Dropdown(id="week", options=WEEK_OPTIONS, value=DEFAULT_WEEK,
+                dcc.Dropdown(id="week", options=WEEK_OPTIONS, value=config.DEFAULT_WEEK,
                              clearable=False, searchable=True),
             ]),
             html.Div(id="scenario-box", children=[

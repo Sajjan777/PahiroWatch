@@ -1,4 +1,4 @@
-"""Shared settings for the PahiroWatch data-collection scripts."""
+"""Shared settings and small helpers for all PahiroWatch scripts."""
 from datetime import date
 from pathlib import Path
 
@@ -6,8 +6,6 @@ from pathlib import Path
 # Six neighbouring districts (all in Bagmati Province). Each entry:
 #   name: (substring in geoBoundaries shapeName, substring in BIPAD title)
 # matched case-insensitively; spellings differ between the two sources.
-# The Sindhupalchok-only run is archived in data/processed_sindhupalchok/,
-# figures_sindhupalchok/ and data/raw/gee_sindhupalchok/.
 DISTRICTS = {
     "Sindhupalchok": ("sindhupal", "sindhupal"),
     "Dolakha": ("dolakha", "dolakha"),
@@ -23,8 +21,26 @@ TARGET_CRS = "EPSG:32645"             # WGS 84 / UTM zone 45N (metres)
 SEASONAL_START_YEAR = 1988            # BGS monsoon inventory starts in 1988
 DAILY_START = "2011-01-01"            # dated incident records (BIPAD era)
 END_DATE = date.today().isoformat()
-CLIMATOLOGY_YEARS = (1991, 2020)      # standard 30-year normal
 MONSOON_MONTHS = (6, 9)               # June to September
+
+# ---- Predictors (06 writes them in this order; 09b/09c/17 use the list) -----
+FEATURE_BANDS = ["elevation", "slope", "eastness", "northness", "plan_curv",
+                 "profile_curv", "relief_330m", "landcover", "geology",
+                 "dist_road_m", "dist_river_m", "buildings_per_km2",
+                 "rain_monsoon_mean_mm"]
+# OSM highway values that are NOT motorable (06 distance, 12 road km)
+NOT_MOTORABLE = {"path", "footway", "steps", "pedestrian", "bridleway",
+                 "cycleway", "corridor", "via_ferrata", "proposed", "None"}
+
+# ---- Classes and maps (12, 13, 14, 16) --------------------------------------
+DEFAULT_WEEK = "2026-07-13"           # example week for steps 11-14
+SUS_AREA_CUTS = (0.40, 0.70, 0.80, 0.90)   # cumulative area shares, classes 1-5
+SUS_LABELS = {1: "Very low", 2: "Low", 3: "Moderate", 4: "High",
+              5: "Very high"}
+RISK_LABELS = {1: "Low", 2: "Moderate", 3: "High", 4: "Very high"}
+TRIGGER_QUANTILE = 0.67               # Elevated if p_adjusted >= this quantile
+RAMP = ["#fee5d9", "#fcae91", "#ef3b2c", "#b21218", "#67000d"]  # classes 1-5
+RISK_COLORS = [RAMP[0], RAMP[2], RAMP[3], RAMP[4]]              # risk 1-4
 
 # ---- Google Earth Engine ----------------------------------------------------
 GEE_PROJECT = "pahirowatch"          # Earth Engine Cloud project ID
@@ -55,10 +71,46 @@ for folder in (RAW, PROCESSED, RAW / "bgs_landslides", RAW / "bgs_geology",
     folder.mkdir(parents=True, exist_ok=True)
 
 BOUNDARY_FILE = PROCESSED / "district_boundary.gpkg"   # one row per district
-
-
 OSM_FILE = PROCESSED / "osm_features.gpkg"
 BIPAD_FILE = RAW / "bipad_landslide_incidents.csv"
+
+
+def week_start(date_text):
+    """Monday of the week containing the date (weeks run Monday-Sunday)."""
+    import pandas as pd
+    day = pd.Timestamp(date_text).normalize()
+    return (day - pd.Timedelta(days=day.weekday())).date()
+
+
+def parse_dates(series):
+    """GEE writes YYYY-MM-DD; a copy re-saved by Excel has M/D/YYYY."""
+    import pandas as pd
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            return pd.to_datetime(series, format=fmt)
+        except ValueError:
+            continue
+    raise ValueError("unrecognised date format")
+
+
+def read_bgs_points(folder=RAW / "bgs_landslides"):
+    """BGS landslide inventory as points (EPSG:32645), or None if missing.
+    BGS ships a tab-delimited .txt (title line, then a header) with
+    POINT_X/POINT_Y in UTM 45N; a vector file is used as a fallback."""
+    import geopandas as gpd
+    import pandas as pd
+    for txt in sorted(folder.rglob("*.txt")):
+        df = pd.read_csv(txt, sep="\t", skiprows=1, encoding="latin-1")
+        df = df.loc[:, ~df.columns.str.startswith("Unnamed")]
+        if {"POINT_X", "POINT_Y"} <= set(df.columns):
+            return gpd.GeoDataFrame(
+                df, geometry=gpd.points_from_xy(df.POINT_X, df.POINT_Y),
+                crs=TARGET_CRS)
+    for pattern in ("*.shp", "*.gpkg", "*.geojson"):
+        files = sorted(folder.rglob(pattern))
+        if files:
+            return gpd.read_file(files[0])
+    return None
 
 
 def study_area(crs=TARGET_CRS):

@@ -31,9 +31,7 @@ SAMPLES_FILE = config.PROCESSED / "susceptibility_samples_soil.csv"
 OUT_METRICS = config.PROCESSED / "susceptibility_cv_metrics_soil.csv"
 OUT_IMPORTANCE = config.PROCESSED / "susceptibility_importance_soil.csv"
 
-BASE = ["elevation", "slope", "eastness", "northness", "plan_curv",
-        "profile_curv", "relief_330m", "landcover", "geology", "dist_road_m",
-        "dist_river_m", "buildings_per_km2", "rain_monsoon_mean_mm"]
+BASE = config.FEATURE_BANDS
 SOIL = ["clay_pct_0_30cm", "sand_pct_0_30cm", "bulk_density_0_30cm", "twi"]
 VARIANTS = {
     "current_13": BASE,
