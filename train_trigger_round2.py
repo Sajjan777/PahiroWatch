@@ -1,11 +1,11 @@
-"""Step 10c (round-2 variants): Tier 2 rainfall source and forecast tests.
+"""Extra (round-2 variants): Tier 2 rainfall source and forecast tests.
 
-Same split, scaling, class weights and threshold rule as 10_train_trigger.py;
+Same split, scaling, class weights and threshold rule as train_trigger.py;
 make_model, best_f1_threshold, evaluate, RAIN_CORE, DIST, load_weekly are
 imported from 10 unchanged (train 2011-2022, test 2023-2026, threshold = max
 F1 on TRAINING weeks).
 
-Checks first: rain_core re-fitted exactly as in 10 must give test ROC-AUC
+Checks first: rain_core re-fitted exactly as in train_trigger must give test ROC-AUC
 0.833 (stored in trigger_metrics.csv); the script stops otherwise.
 
   e) rain_core from GPM IMERG (trigger_weekly_imerg.csv) instead of CHIRPS,
@@ -25,9 +25,8 @@ PR-AUC.
 Outputs (data/processed/):
   trigger_metrics_imerg.csv      e) and its CHIRPS reference, pooled + per district
   trigger_metrics_forecast.csv   f) and the observed-rain reference
-  features_comparison_round2.csv Tier 1 (09c) + Tier 2 summary, one row per variant
+  features_comparison_round2.csv Tier 1 (train_susceptibility_quake) + Tier 2 summary, one row per variant
 """
-import importlib
 
 import numpy as np
 import pandas as pd
@@ -35,7 +34,7 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 import config
 
-t10 = importlib.import_module("10_train_trigger")
+import train_trigger as t10
 
 IMERG_WEEKLY = config.PROCESSED / "trigger_weekly_imerg.csv"
 FORECAST_WEEKLY = config.PROCESSED / "trigger_weekly_forecast.csv"
@@ -96,7 +95,7 @@ def main():
     chirps = t10.load_weekly()
     stored = pd.read_csv(t10.OUT_METRICS).set_index("variant").loc["rain_core"]
 
-    # --- reproducibility: the main model exactly as in 10
+    # --- reproducibility: the main model exactly as in train_trigger
     main_model, main_thr, train, test = fit_eval(chirps, "rain_core")
     s_obs = main_model.predict_proba(test[FEATS])[:, 1]
     check = t10.evaluate("rain_core", test[TARGET].to_numpy(), s_obs, main_thr,

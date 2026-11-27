@@ -19,7 +19,7 @@ WEEKS = config.PROCESSED / "case_crossover_weeks_timed.csv"
 TESTS = config.PROCESSED / "timed_landslide_tests.csv"
 OUT = config.ROOT / "figures" / "fig_rain_failure_vs_control_timed.png"
 MAX_WINDOW = 14
-BLUE, ORANGE = "#2a78d6", "#eb6834"          # same as 13_figures.py
+BLUE, ORANGE = "#2a78d6", "#eb6834"          # same as figures.py
 INK, INK2, MUTED = "#0b0b0b", "#52514e", "#898781"
 GRID, AXIS = "#e1e0d9", "#c3c2b7"
 plt.rcParams.update({

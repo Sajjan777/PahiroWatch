@@ -1,6 +1,6 @@
 """Step 9b (soil variant): Tier 1 Random Forest with soil/wetness predictors.
 
-Same model, same validation as 09_train_susceptibility.py; the functions
+Same model, same validation as train_susceptibility.py; the functions
 (encode, cross_validate, capture_rates, RF settings, seed) are imported from
 09 unchanged, so only the predictor set differs:
 
@@ -16,7 +16,6 @@ Outputs (data/processed/, never overwriting the main files):
   susceptibility_cv_metrics_soil.csv    same layout as the main file + variant
   susceptibility_importance_soil.csv    same layout as the main file + variant
 """
-import importlib
 
 import numpy as np
 import pandas as pd
@@ -25,7 +24,7 @@ from sklearn.model_selection import GroupKFold, StratifiedKFold
 
 import config
 
-s09 = importlib.import_module("09_train_susceptibility")
+import train_susceptibility as s09
 
 SAMPLES_FILE = config.PROCESSED / "susceptibility_samples_soil.csv"
 OUT_METRICS = config.PROCESSED / "susceptibility_cv_metrics_soil.csv"
@@ -41,7 +40,7 @@ VARIANTS = {
 
 
 def run_variant(name, bands, df, categories):
-    """Exactly the validation block of 09.main(), for one predictor set."""
+    """Exactly the validation block of train_susceptibility.main(), for one predictor set."""
     rng = np.random.default_rng(s09.SEED)           # same as 09.main()
     X, names, groups_idx = s09.encode(df, bands, categories)
     y = df["label"].to_numpy()

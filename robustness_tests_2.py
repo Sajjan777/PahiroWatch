@@ -2,8 +2,8 @@
 from the project review (2026-11-26).
 
 Nothing is retrained for the maps and no main output is overwritten; the
-functions of 09_train_susceptibility.py, 10_train_trigger.py and
-17_robustness_tests.py are imported unchanged. New files end in _robust.
+functions of train_susceptibility.py, train_trigger.py and
+robustness_tests.py are imported unchanged. New files end in _robust.
 
 Tier 1 (spatial CV as in 09: GroupKFold(5), same RF, same seed):
   1 blocks_5km / 10km / 20km  larger CV blocks: less leakage between
@@ -32,7 +32,6 @@ Outputs (data/processed/):
   robustness2_classes_robust.csv
   robustness2_trigger_robust.csv
 """
-import importlib
 
 import numpy as np
 import pandas as pd
@@ -41,9 +40,9 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 import config
 
-s09 = importlib.import_module("09_train_susceptibility")
-t10 = importlib.import_module("10_train_trigger")
-r17 = importlib.import_module("17_robustness_tests")
+import train_susceptibility as s09
+import train_trigger as t10
+import robustness_tests as r17
 
 OUT_SUS = config.PROCESSED / "robustness2_susceptibility_robust.csv"
 OUT_CLS = config.PROCESSED / "robustness2_classes_robust.csv"

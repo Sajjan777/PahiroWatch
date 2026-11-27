@@ -1,13 +1,13 @@
 """EXTRA (timed-landslide test, step 3): three tests fixed in advance by the
 user (2026-11-25). Nothing is retrained or tuned; main outputs unchanged.
 
-Inputs: landslides_timed.gpkg (15), chirps_daily_timed.csv (15b),
-trigger_weekly_predictions.csv + trigger_weekly.csv (10, 08),
+Inputs: landslides_timed.gpkg (timed_landslides), chirps_daily_timed.csv (chirps_at_timed),
+trigger_weekly_predictions.csv + trigger_weekly.csv (train_trigger, trigger_series),
 susceptibility_30m.tif + susceptibility_samples.csv (09, 07), terrain_30m.tif.
 
 Test A - case-crossover at the real slide location.
   Per timed landslide (own year), Monday-start weeks starting June-September
-  (same week and month rule as 08/10). Features exactly as 08 but from the
+  (same week and month rule as trigger_series/train_trigger). Features exactly as trigger_series but from the
   slide's own CHIRPS pixel: rain_total_mm (this week), rain_max_3d_mm
   (wettest 3-day sum ending in the week), rain_prior_30d_mm (30 days before
   the week). Failure weeks = weeks overlapping the S1 window [S1_date1,
@@ -39,7 +39,6 @@ Outputs (new files only):
   data/processed/test_b_weeks_timed.csv         Test B district-weeks
   data/processed/burrows2019_crests_timed.gpkg  Test C crest points
 """
-import importlib
 
 import geopandas as gpd
 import numpy as np
@@ -67,7 +66,7 @@ N_RANDOM = 10_000
 EXCLUDE_M = 250
 FEATS = ["rain_total_mm", "rain_max_3d_mm", "rain_prior_30d_mm"]
 
-t10 = importlib.import_module("10_train_trigger")
+import train_trigger as t10
 rows = []
 
 

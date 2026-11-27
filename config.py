@@ -23,17 +23,17 @@ DAILY_START = "2011-01-01"            # dated incident records (BIPAD era)
 END_DATE = date.today().isoformat()
 MONSOON_MONTHS = (6, 9)               # June to September
 
-# ---- Predictors (06 writes them in this order; 09b/09c/17 use the list) -----
+# ---- Predictors (features.py writes them in this order) ---------------
 FEATURE_BANDS = ["elevation", "slope", "eastness", "northness", "plan_curv",
                  "profile_curv", "relief_330m", "landcover", "geology",
                  "dist_road_m", "dist_river_m", "buildings_per_km2",
                  "rain_monsoon_mean_mm"]
-# OSM highway values that are NOT motorable (06 distance, 12 road km)
+# OSM highway values that are NOT motorable (features: distance, classes_exposure: road km)
 NOT_MOTORABLE = {"path", "footway", "steps", "pedestrian", "bridleway",
                  "cycleway", "corridor", "via_ferrata", "proposed", "None"}
 
-# ---- Classes and maps (12, 13, 14, 16) --------------------------------------
-DEFAULT_WEEK = "2026-07-13"           # example week for steps 11-14
+# ---- Classes and maps (classes_exposure, figures, dashboard, timed_tests) ----
+DEFAULT_WEEK = "2026-07-13"           # example week for risk map, classes, figures, dashboard
 SUS_AREA_CUTS = (0.40, 0.70, 0.80, 0.90)   # cumulative area shares, classes 1-5
 SUS_LABELS = {1: "Very low", 2: "Low", 3: "Moderate", 4: "High",
               5: "Very high"}
@@ -47,14 +47,14 @@ GEE_PROJECT = "pahirowatch"          # Earth Engine Cloud project ID
 DRIVE_FOLDER = "pahirowatch_gee"      # Google Drive folder for GEE exports
 CHIRPS_SCALE = 5566                   # native CHIRPS pixel size in metres
 
-# ---- Soil / wetness extras (02b, 06b, 08b; outputs carry a _soil suffix) ----
-SOIL_DRIVE_FOLDER = "PahiroWatch_soil"   # Drive folder for the 02b exports
+# ---- Soil / wetness extras (outputs carry a _soil suffix) ----------------
+SOIL_DRIVE_FOLDER = "PahiroWatch_soil"   # Drive folder for the gee_soil exports
 SOIL_MOISTURE_START = "2010-12-01"       # a month before the weekly table starts
 GEE_NODATA = -9999                       # value written for masked GEE pixels
 
-# ---- Round-2 extras (02c, 03c, 06c-10c; outputs carry _quake / _imerg /
+# ---- Round-2 extras (outputs carry _quake / _imerg /
 #      _forecast suffixes; main model unchanged) ------------------------------
-ROUND2_DRIVE_FOLDER = "PahiroWatch_round2"   # Drive folder for the 02c exports
+ROUND2_DRIVE_FOLDER = "PahiroWatch_round2"   # Drive folder for the gee_round2 exports
 IMERG_START = "2010-12-01"                   # same antecedent margin as soil
 FORECAST_TEST_START = "2023-01-01"           # first Sunday run before 2023 weeks
 
@@ -62,10 +62,10 @@ FORECAST_TEST_START = "2023-01-01"           # first Sunday run before 2023 week
 ROOT = Path(__file__).resolve().parent
 RAW = ROOT / "data" / "raw"
 PROCESSED = ROOT / "data" / "processed"
-GEE_SOIL = RAW / "gee_soil"           # hand-downloaded 02b exports
-GEE_ROUND2 = RAW / "gee_round2"       # hand-downloaded 02c exports
-SHAKEMAP_DIR = RAW / "usgs_shakemap"  # 03c downloads (USGS ShakeMap grids)
-FAULTS_DIR = RAW / "gem_faults"       # 03c downloads (GEM active faults)
+GEE_SOIL = RAW / "gee_soil"           # hand-downloaded gee_soil exports
+GEE_ROUND2 = RAW / "gee_round2"       # hand-downloaded gee_round2 exports
+SHAKEMAP_DIR = RAW / "usgs_shakemap"  # hazard_downloads downloads (USGS ShakeMap grids)
+FAULTS_DIR = RAW / "gem_faults"       # hazard_downloads downloads (GEM active faults)
 for folder in (RAW, PROCESSED, RAW / "bgs_landslides", RAW / "bgs_geology",
                RAW / "gee", GEE_SOIL, GEE_ROUND2, SHAKEMAP_DIR, FAULTS_DIR):
     folder.mkdir(parents=True, exist_ok=True)

@@ -1,9 +1,9 @@
 """
-08c_imerg_weekly.py - Tier 2 weekly table with GPM IMERG instead of CHIRPS.
+imerg_weekly.py - Tier 2 weekly table with GPM IMERG instead of CHIRPS.
 
-Daily district-mean IMERG V07 rainfall (02c exports, mm/day, UTC days like
+Daily district-mean IMERG V07 rainfall (gee_round2 exports, mm/day, UTC days like
 CHIRPS) is turned into weekly rows with EXACTLY the same function as the main
-table (08_trigger_series.build: Monday-start weeks, prior-N-day windows with no
+table (trigger_series.build: Monday-start weeks, prior-N-day windows with no
 overlap, BIPAD incidents by the district they are filed under, Nepal date).
 
 Days with fewer than 48 half-hour images are set to missing (only the last,
@@ -14,15 +14,14 @@ rain_max_point_1d_mm is left empty: IMERG was exported as district means only
 Output: data/processed/trigger_weekly_imerg.csv (same columns as
 trigger_weekly.csv). IMERG covers 2010-12-01 to 2026-11-24, i.e. every CHIRPS
 week; weeks after the CHIRPS table's last week are kept in the file but
-are not used in the comparison (10c uses only weeks both sources cover).
+are not used in the comparison (train_trigger_round2 uses only weeks both sources cover).
 """
-import importlib
 
 import pandas as pd
 
 import config
 
-s08 = importlib.import_module("08_trigger_series")
+import trigger_series as s08
 
 IMERG_FILES = sorted(config.GEE_ROUND2.glob("imerg_daily_*.csv"))
 OUT = config.PROCESSED / "trigger_weekly_imerg.csv"
@@ -62,7 +61,7 @@ def main():
     # CHIRPS daily data end 2026-09-30, so the CHIRPS table's last week
     # (2026-09-28) holds only 3 days of rain and misses later incidents; it is
     # not a week both sources fully cover and is excluded from the checks
-    # (10c excludes it from the comparison too)
+    # (train_trigger_round2 excludes it from the comparison too)
     last = ch.week_start.max()
     print(f"{len(out):,} IMERG district-weeks ({out.week_start.min()} to "
           f"{out.week_start.max()}); {len(m):,} of {len(ch):,} CHIRPS "

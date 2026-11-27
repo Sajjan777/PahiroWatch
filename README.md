@@ -12,17 +12,25 @@ files (and BIPAD, if its API doesn't respond) are downloaded by hand.
 A summary of the results is at the end of this file. Shared settings
 (districts, paths, class cut-offs, colours, small helpers) live in `config.py`.
 
+**Run order (main pipeline):**
+1. `boundary.py` → 2. `gee_layers.py` → 3. `osm.py` → 4. `bipad.py` →
+5. `check_data.py` → 6. `features.py` → 7. `susceptibility_samples.py` →
+8. `trigger_series.py` → 9. `train_susceptibility.py` → 10. `train_trigger.py` →
+11. `risk_map.py` → 12. `classes_exposure.py` → 13. `figures.py` →
+14. `dashboard.py` (or `run_dashboard.bat`).
+Extra tests (optional, never change the main outputs) are listed further down.
+
 | # | Data | Source | How |
 |---|------|--------|-----|
-| 1 | District boundaries (6) | geoBoundaries (Nepal ADM2) | `01_boundary.py` |
-| 2 | Elevation, slope, aspect (30 m) | Copernicus DEM GLO-30 | `02_gee_layers.py` |
-| 2 | Land cover (30 m) | ESA WorldCover 2021 | `02_gee_layers.py` |
-| 2 | Rainfall: yearly monsoon totals, daily values | CHIRPS | `02_gee_layers.py` |
-| 3 | Roads, rivers, buildings, settlements, schools, clinics, hospitals | OpenStreetMap | `03_osm.py` |
-| 4 | Dated landslide incidents | BIPAD portal | `04_bipad.py` or manual |
+| 1 | District boundaries (6) | geoBoundaries (Nepal ADM2) | `boundary.py` |
+| 2 | Elevation, slope, aspect (30 m) | Copernicus DEM GLO-30 | `gee_layers.py` |
+| 2 | Land cover (30 m) | ESA WorldCover 2021 | `gee_layers.py` |
+| 2 | Rainfall: yearly monsoon totals, daily values | CHIRPS | `gee_layers.py` |
+| 3 | Roads, rivers, buildings, settlements, schools, clinics, hospitals | OpenStreetMap | `osm.py` |
+| 4 | Dated landslide incidents | BIPAD portal | `bipad.py` or manual |
 | M | Landslide inventory 1988–2018 | British Geological Survey | manual |
 | M | Geology map | British Geological Survey | manual |
-| 5 | Readiness report + landslide counts | — | `05_check_data.py` |
+| 5 | Readiness report + landslide counts | — | `check_data.py` |
 
 ## One-time setup
 
@@ -46,13 +54,13 @@ geoBoundaries.
 
 **Step 1: boundaries**
 ```
-python 01_boundary.py
+python boundary.py
 ```
 Writes one polygon per district with a `district` column.
 
 **Step 2: satellite layers (Google Earth Engine)**
 ```
-python 02_gee_layers.py
+python gee_layers.py
 ```
 This starts five export tasks. Watch them at
 https://code.earthengine.google.com/tasks. When they finish, download the files
@@ -61,15 +69,15 @@ The daily rainfall table is the slowest and may take an hour or more.
 
 **Step 3: OpenStreetMap**
 ```
-python 03_osm.py
+python osm.py
 ```
 **When Overpass is down** (often): download
 https://download.geofabrik.de/asia/nepal-latest.osm.pbf and run
-`python 03_osm.py --pbf path/to/nepal-latest.osm.pbf`.
+`python osm.py --pbf path/to/nepal-latest.osm.pbf`.
 
 **Step 4: BIPAD landslide incidents**
 ```
-python 04_bipad.py
+python bipad.py
 ```
 Queries the BIPAD public API for hazard = Landslide in each district. If it
 can't connect, it prints manual export steps. Save the export as
@@ -86,7 +94,7 @@ accessions service:
 
 **Step 5: check everything**
 ```
-python 05_check_data.py
+python check_data.py
 ```
 Lists what's ready, counts BGS landslides per district, and checks whether
 the BIPAD records have dates and locations.
@@ -102,7 +110,7 @@ ward centroids.
 **Step 6: 30 m feature stack** (about 2 minutes; written band by band to
 save memory)
 ```
-python 06_features.py
+python features.py
 ```
 Writes `data/processed/features_30m.tif` (13 bands: elevation, slope,
 eastness, northness, plan and profile curvature, 330 m relief, land cover,
@@ -112,7 +120,7 @@ Grid: 6,356 × 3,785 cells, 11.64 million inside the study area.
 
 **Step 7: susceptibility training samples**
 ```
-python 07_susceptibility_samples.py
+python susceptibility_samples.py
 ```
 Writes `data/processed/susceptibility_samples.csv`: 2,789 BGS landslides plus
 3× random non-landslide cells (at least 250 m away) = 11,132 rows, with every
@@ -121,7 +129,7 @@ cross-validation.
 
 **Step 8: rainfall-trigger tables**
 ```
-python 08_trigger_series.py
+python trigger_series.py
 ```
 Writes `data/processed/trigger_weekly.csv` (4,854 district-weeks),
 `district` column first: district-mean rainfall (weekly totals, wettest 1- and
@@ -131,12 +139,12 @@ antecedent totals) and BIPAD incident counts matched by district.
 ## Modelling and maps
 
 Run from `D:\PahiroWatch` with the project venv, e.g.
-`.venv\Scripts\python -X utf8 09_train_susceptibility.py`
+`.venv\Scripts\python -X utf8 train_susceptibility.py`
 (`-X utf8` avoids crashes on Nepali names and `km²` in the Windows console).
 
 **Step 9: susceptibility model (Tier 1, "where")** (about 2 minutes)
 ```
-python 09_train_susceptibility.py
+python train_susceptibility.py
 ```
 Random Forest (500 trees, min. 5 samples per leaf, balanced) on the step 7
 samples; land cover and geology one-hot encoded; x, y and year are not
@@ -147,7 +155,7 @@ block), a no-2015 sensitivity test and leave-one-district-out. Writes
 
 **Step 10: rainfall trigger model (Tier 2, "when")** (seconds)
 ```
-python 10_train_trigger.py
+python train_trigger.py
 ```
 One pooled weekly logistic regression for all districts (shared rain effect +
 a 0/1 term per district); train 2011–2022, test 2023–2026. Main model
@@ -160,7 +168,7 @@ steps 11–12).
 
 **Step 11: weekly risk index** (seconds)
 ```
-python 11_risk_map.py [DATE]
+python risk_map.py [DATE]
 ```
 Risk = susceptibility × `p_adjusted` of the cell's own district for one week
 (default 2026-07-13; any date is moved to its Monday). Only weeks with
@@ -169,7 +177,7 @@ rainfall forecast. Writes `risk_<week>.tif`.
 
 **Step 12: classes, exposure, BIPAD check** (seconds)
 ```
-python 12_classes_exposure.py [DATE]
+python classes_exposure.py [DATE]
 ```
 Writes `susceptibility_class_30m.tif` (5 classes by share of the whole study
 area, same cut-offs in every district), `risk_class_<week>.tif` (4 classes),
@@ -179,14 +187,14 @@ district) and `bipad_susceptibility_check.csv`.
 
 **Step 13: figures**
 ```
-python 13_figures.py [DATE]
+python figures.py [DATE]
 ```
 Writes five PNG figures (300 dpi) to `figures/`. Run step 12 for the same
 date first.
 
 **Step 14: interactive dashboard (for presenting)**
 ```
-python 14_dashboard.py          (or double-click run_dashboard.bat)
+python dashboard.py          (or double-click run_dashboard.bat)
 ```
 Opens a local Plotly Dash app at http://127.0.0.1:8050 (runs offline,
 nothing is uploaded; takes ~10 s to start). A district selector (All / each
@@ -200,14 +208,14 @@ trigger, exposure & validation, data & limitations. `--tab where` (or
 Separate scripts; they never change the main outputs (all new files end in
 `_soil`). The main models were kept (see results below).
 ```
-python 02b_gee_soil.py                    3 GEE exports → Drive folder PahiroWatch_soil
+python gee_soil.py                    3 GEE exports → Drive folder PahiroWatch_soil
                                           (download by hand to data/raw/gee_soil/)
-python 06b_soil_features.py               17-band stack features_30m_soil.tif (~11 min; deleted
+python soil_features.py               17-band stack features_30m_soil.tif (~11 min; deleted
                                           after use to save 1 GB, rerun to rebuild)
-python 07b_susceptibility_samples_soil.py same sample rows + clay, sand, bulk density, TWI
-python 08b_soil_moisture_weekly.py        weekly table + ERA5-Land soil moisture
-python 09b_train_susceptibility_soil.py   Tier 1: current 13 / 13 + TWI / all 17 (~5 min)
-python 10b_train_trigger_soil.py          Tier 2 variants a-c + soil_comparison.csv
+python susceptibility_samples_soil.py same sample rows + clay, sand, bulk density, TWI
+python soil_moisture_weekly.py        weekly table + ERA5-Land soil moisture
+python train_susceptibility_soil.py   Tier 1: current 13 / 13 + TWI / all 17 (~5 min)
+python train_trigger_soil.py          Tier 2 variants a-c + soil_comparison.csv
 ```
 
 **Extra test, round 2: earthquake, faults, forest loss, road type, IMERG,
@@ -216,17 +224,17 @@ forecast (optional, 2026-11-25)**
 Same approach as the soil test; new files end in `_quake`, `_imerg` or
 `_forecast`. The main models were kept (see results below).
 ```
-python 02c_gee_round2.py                    GEE exports → Drive folder PahiroWatch_round2:
+python gee_round2.py                    GEE exports → Drive folder PahiroWatch_round2:
                                             Hansen loss year, IMERG daily (4 CSVs),
                                             GFS Sunday runs (download to data/raw/gee_round2/)
-python 03c_hazard_downloads.py              USGS ShakeMaps (2 events) + GEM active faults
-python 06c_quake_features.py                19-band stack features_30m_quake.tif (~9 min; deleted
+python hazard_downloads.py              USGS ShakeMaps (2 events) + GEM active faults
+python quake_features.py                19-band stack features_30m_quake.tif (~9 min; deleted
                                             after use to save 1.2 GB, rerun to rebuild)
-python 07c_susceptibility_samples_quake.py  same sample rows + 6 new columns
-python 08c_imerg_weekly.py                  weekly table from IMERG
-python 08d_gfs_forecast_weekly.py           GFS forecast inputs for the test weeks
-python 09c_train_susceptibility_quake.py [variants]   Tier 1 a-d (+ no-2015 runs; ~1 min each)
-python 10c_train_trigger_round2.py          Tier 2 e-f + features_comparison_round2.csv
+python susceptibility_samples_quake.py  same sample rows + 6 new columns
+python imerg_weekly.py                  weekly table from IMERG
+python gfs_forecast_weekly.py           GFS forecast inputs for the test weeks
+python train_susceptibility_quake.py [variants]   Tier 1 a-d (+ no-2015 runs; ~1 min each)
+python train_trigger_round2.py          Tier 2 e-f + features_comparison_round2.csv
 ```
 
 **Extra test: timed landslide records (optional, 2026-11-25)**
@@ -238,10 +246,10 @@ Raw downloads (no login): NGDC 166966 polygons →
 `data/raw/bgs_polygons_166966/`, Zenodo 7970874 →
 `data/raw/burrows_s1_timing/`.
 ```
-python 15_timed_landslides.py   join Sentinel-1 timing to polygons → landslides_timed.gpkg
-python 15b_chirps_at_timed.py   CHIRPS daily at each slide pixel (direct GEE pull, ~1 min)
-python 16_timed_tests.py        Tests A-C → timed_landslide_tests.csv (~2 min)
-python 16b_timed_figure.py      figures/fig_rain_failure_vs_control_timed.png
+python timed_landslides.py   join Sentinel-1 timing to polygons → landslides_timed.gpkg
+python chirps_at_timed.py   CHIRPS daily at each slide pixel (direct GEE pull, ~1 min)
+python timed_tests.py        Tests A-C → timed_landslide_tests.csv (~2 min)
+python timed_figure.py      figures/fig_rain_failure_vs_control_timed.png
 ```
 
 **Extra test: robustness checks (optional, 2026-11-26)**
@@ -249,8 +257,8 @@ python 16b_timed_figure.py      figures/fig_rain_failure_vs_control_timed.png
 Tests weaknesses found in a project review. Imports the functions of 09 and
 10 unchanged; nothing is retrained or overwritten. New files end in `_robust`.
 ```
-python 17_robustness_tests.py   Tier 1 CV variants, uniform-area capture, Tier 2 block bootstrap + calibration (~4 min)
-python 18_robustness_tests_2.py larger CV blocks, duplicates, flat aspect, class cut-offs, partial week, one row per week (~3 min)
+python robustness_tests.py   Tier 1 CV variants, uniform-area capture, Tier 2 block bootstrap + calibration (~4 min)
+python robustness_tests_2.py larger CV blocks, duplicates, flat aspect, class cut-offs, partial week, one row per week (~3 min)
 ```
 
 ## Folder layout
@@ -281,14 +289,14 @@ data/
     risk_<week>.tif                            step 11
     susceptibility_class_30m.tif, risk_class_<week>.tif, class_legend.csv,
       exposure_by_class.csv, bipad_susceptibility_check.csv   step 12
-    *_soil.csv, soil_comparison.csv            soil test (02b-10b)
+    *_soil.csv, soil_comparison.csv            soil test
     *_quake.*, *_imerg.csv, *_forecast.csv,
-      features_comparison_round2.csv           round-2 test (02c-10c)
-    *_timed.*, landslides_timed.gpkg, timed_landslide_tests.csv   timed test (15-16)
-    robustness*_robust.csv                     robustness tests (17-18)
+      features_comparison_round2.csv           round-2 test
+    *_timed.*, landslides_timed.gpkg, timed_landslide_tests.csv   timed test
+    robustness*_robust.csv                     robustness tests
 figures/
   fig1_susceptibility_classes.png ... fig5_bipad_check.png    step 13
-  fig_rain_failure_vs_control_timed.png                        step 16b
+  fig_rain_failure_vs_control_timed.png                        timed_figure.py
 ```
 
 ## Data in the study area
@@ -475,7 +483,7 @@ unchanged; reruns reproduce 0.869 (Tier 1) and 0.833 / 0.501 (Tier 2) exactly.
   but probabilities are about half the observed rate, because reporting rose
   after 2022. p_adjusted (year 2025, fitted on all weeks) corrects this
   in-sample but cannot be tested out of sample.
-- Second set (`18_robustness_tests_2.py`, `robustness2_*_robust.csv`):
+- Second set (`robustness_tests_2.py`, `robustness2_*_robust.csv`):
   spatial CV with 10 km / 20 km blocks 0.868 / 0.866; one landslide per 30 m
   cell (17 removed) 0.869; aspect set to 0 on 9 flat samples (slope < 1°,
   none a landslide) 0.869. Trigger without the partial last week

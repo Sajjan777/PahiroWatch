@@ -1,6 +1,6 @@
 """
-07c_susceptibility_samples_quake.py - Tier 1 training table with the 6 round-2
-columns added (same approach as 07b).
+susceptibility_samples_quake.py - Tier 1 training table with the 6 round-2
+columns added (same approach as susceptibility_samples_soil).
 
 Uses EXACTLY the rows of susceptibility_samples.csv (same BGS landslides, same
 random cells drawn with seed 42, same 5 km block IDs). The 6 new bands of

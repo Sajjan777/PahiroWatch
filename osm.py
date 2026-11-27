@@ -101,7 +101,7 @@ def select(features, tags):
 def main():
     polygon = config.study_area("EPSG:4326")   # union of all districts
     counts = {}
-    # optional: `python 03_osm.py roads rivers` downloads only those layers;
+    # optional: `python osm.py roads rivers` downloads only those layers;
     # `--pbf FILE` reads a local OSM extract instead of querying Overpass.
     args = sys.argv[1:]
     pbf_features = None

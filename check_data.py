@@ -68,7 +68,7 @@ def check_bipad():
 def main():
     print("PahiroWatch data check\n" + "-" * 40)
     if not config.BOUNDARY_FILE.exists():
-        status(False, "District boundary", "run 01_boundary.py first")
+        status(False, "District boundary", "run boundary.py first")
         return
     district = gpd.read_file(config.BOUNDARY_FILE).to_crs(config.TARGET_CRS)
     status(True, "District boundaries", ", ".join(district["district"]))

@@ -1,5 +1,5 @@
 """
-03c_hazard_downloads.py - download the public earthquake/fault data for the
+hazard_downloads.py - download the public earthquake/fault data for the
 round-2 Tier 1 variants (no Earth Engine needed).
 
   1. USGS ShakeMap grid.xml for the 2015 Gorkha mainshock (us20002926, M7.8)

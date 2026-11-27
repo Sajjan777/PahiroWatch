@@ -1,5 +1,5 @@
 """
-06c_quake_features.py - round-2 Tier 1 layers added to the 30 m predictor stack.
+quake_features.py - round-2 Tier 1 layers added to the 30 m predictor stack.
 
 Reads features_30m.tif (13 bands, NOT changed) and writes
 features_30m_quake.tif = the 13 original bands + 6 new ones:
@@ -7,7 +7,7 @@ features_30m_quake.tif = the 13 original bands + 6 new ones:
   pga_2015_max_pctg      USGS ShakeMap peak ground acceleration (%g), the
                          maximum of the 25 Apr 2015 M7.8 mainshock (us20002926)
                          and the 12 May 2015 M7.3 aftershock (us20002ejl);
-                         preferred ShakeMap versions (03c), bilinear to 30 m
+                         preferred ShakeMap versions (hazard_downloads), bilinear to 30 m
   dist_fault_m           Euclidean distance to the nearest GEM active fault,
                          using faults within 50 km of the study area (fold axes
                          - anticline/syncline traces - are not faults and are
@@ -22,7 +22,7 @@ features_30m_quake.tif = the 13 original bands + 6 new ones:
   dist_minor_road_m      distance to OSM track/unclassified/residential/path/
                          service
 Road distances use the same rasterise + distance-transform method as
-dist_road_m in 06_features.py (roads are clipped to the study area there and
+dist_road_m in features.py (roads are clipped to the study area there and
 here, so distances near the boundary can be overestimated).
 
 Forest loss uses a FIXED 2001-2014 window, not "loss before each landslide":
@@ -31,7 +31,6 @@ the random non-landslide cells have no date, and the map needs one layer.
 
 Bands are written one at a time (low memory).
 """
-import importlib
 import re
 import xml.etree.ElementTree as ET
 
@@ -46,7 +45,7 @@ from scipy.spatial import cKDTree
 
 import config
 
-s06 = importlib.import_module("06_features")
+import features as s06
 
 FEATURES = config.PROCESSED / "features_30m.tif"
 OUT = config.PROCESSED / "features_30m_quake.tif"

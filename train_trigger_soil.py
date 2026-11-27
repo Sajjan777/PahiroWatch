@@ -1,12 +1,12 @@
-"""Step 10b (soil variant): weekly trigger model with ERA5-Land soil moisture.
+"""Extra (soil variant): weekly trigger model with ERA5-Land soil moisture.
 
 Same data split, scaling, class weights and threshold rule as
-10_train_trigger.py; make_model, best_f1_threshold and evaluate are imported
+train_trigger.py; make_model, best_f1_threshold and evaluate are imported
 from 10 unchanged. Train 2011-2022, test 2023-2026, threshold = max F1 on
 TRAINING weeks, no shuffling across time.
 
 Variants (fixed in advance, not chosen on the test period):
-  monsoon_only      seasonal baseline (as in 10)
+  monsoon_only      seasonal baseline (as in train_trigger)
   rain_core         main model, re-run as a reproducibility check
                     (must give test ROC-AUC 0.833)
   a_core_plus_sm    rain_core + sm_root_before_week
@@ -26,16 +26,15 @@ Odds ratios follow 10's convention: unweighted fit on all weeks, per SD.
 Outputs (data/processed/):
   trigger_metrics_soil.csv       test metrics per variant and per district
   trigger_coefficients_soil.csv  odds ratios per SD, every variant
-  soil_comparison.csv            Tier 1 + Tier 2 comparison (needs 09b output)
+  soil_comparison.csv            Tier 1 + Tier 2 comparison (needs train_susceptibility_soil output)
 """
-import importlib
 
 import numpy as np
 import pandas as pd
 
 import config
 
-t10 = importlib.import_module("10_train_trigger")
+import train_trigger as t10
 
 WEEKLY_SOIL = config.PROCESSED / "trigger_weekly_soil.csv"
 OUT_METRICS = config.PROCESSED / "trigger_metrics_soil.csv"

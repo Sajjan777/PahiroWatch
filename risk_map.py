@@ -8,7 +8,7 @@ p_adjusted              probability that the district has >= 1 reported
                         landslide incident in that week, given its own
                         rainfall (pooled rain_core model with a district
                         term, reporting fixed at year 2025;
-                        see 10_train_trigger.py)
+                        see train_trigger.py)
 
 The product is a RELATIVE risk index: it ranks cells within a week and lets
 weeks be compared (a dry week scales the whole map down). It is not the
@@ -19,8 +19,8 @@ Only weeks in trigger_weekly_predictions.csv (observed CHIRPS rain, up to
 2026-09) can be mapped. Future weeks would need a rainfall forecast.
 
 Usage:
-    python 11_risk_map.py               # default week 2026-07-13
-    python 11_risk_map.py 2025-08-10    # any date; snapped to its Monday
+    python risk_map.py               # default week 2026-07-13
+    python risk_map.py 2025-08-10    # any date; snapped to its Monday
 
 Output: data/processed/risk_<week_start>.tif (float32, NaN outside district)
 Also prints a sanity check: susceptibility percentile at the BIPAD incidents

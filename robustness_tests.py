@@ -2,7 +2,7 @@
 found in the project review (2026-11-26).
 
 Nothing here retrains or replaces a main output. Functions are imported from
-09_train_susceptibility.py and 10_train_trigger.py unchanged; only new files
+train_susceptibility.py and train_trigger.py unchanged; only new files
 with the suffix _robust are written.
 
 Tier 1 (spatial CV exactly as in 09: GroupKFold(5) by 5 km block, same RF,
@@ -27,7 +27,7 @@ Tier 2 (main rain_core model of 10, train <= 2022, test 2023-2026):
   (all 6 districts of a week together, so one storm stays one unit), in runs
   of 4 consecutive weeks (moving blocks, keeps week-to-week autocorrelation).
   Compared with the naive interval (resampling single district-weeks, as in
-  10c). Also: difference rain_core - monsoon_only baseline, block bootstrap.
+  train_trigger_round2). Also: difference rain_core - monsoon_only baseline, block bootstrap.
   Out-of-sample calibration: the unweighted rain_core + year model fitted on
   train weeks only, year fixed at 2022 (last train year), scored on test
   weeks; mean probability vs observed rate, Brier, and by probability decile.
@@ -38,7 +38,6 @@ Outputs (data/processed/, never overwriting main files):
   robustness_trigger_robust.csv
   robustness_calibration_robust.csv
 """
-import importlib
 
 import numpy as np
 import pandas as pd
@@ -49,8 +48,8 @@ from sklearn.model_selection import GroupKFold
 
 import config
 
-s09 = importlib.import_module("09_train_susceptibility")
-t10 = importlib.import_module("10_train_trigger")
+import train_susceptibility as s09
+import train_trigger as t10
 
 OUT_SUS = config.PROCESSED / "robustness_susceptibility_robust.csv"
 OUT_TRIG = config.PROCESSED / "robustness_trigger_robust.csv"

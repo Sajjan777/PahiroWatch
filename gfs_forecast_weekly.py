@@ -1,13 +1,13 @@
 """
-08d_gfs_forecast_weekly.py - forecast inputs for the Tier 2 test weeks.
+gfs_forecast_weekly.py - forecast inputs for the Tier 2 test weeks.
 
 For every test week 2023-2026 (Monday start) the GFS 0.25 deg run issued on
-the Sunday 00 UTC before it (02c export) gives the week's rain as 28
+the Sunday 00 UTC before it (gee_round2 export) gives the week's rain as 28
 non-overlapping 6-hour totals (forecast hours 30, 36, ..., 192 = Monday 00 UTC
 to the next Monday 00 UTC). From these:
 
   rain_total_mm      forecast weekly total (sum of the 28 buckets)
-  rain_max_3d_mm     wettest 3-day total, computed like 08_trigger_series:
+  rain_max_3d_mm     wettest 3-day total, computed like trigger_series:
                      rolling 3-day sums ENDING on each day of the week, so the
                      windows that end on Monday/Tuesday also use the 1-2 days
                      before the week; those days are taken from observed
@@ -22,14 +22,13 @@ issued at its start.
 
 Output: data/processed/trigger_weekly_forecast.csv
 """
-import importlib
 
 import numpy as np
 import pandas as pd
 
 import config
 
-s08 = importlib.import_module("08_trigger_series")
+import trigger_series as s08
 
 GFS_FILE = config.GEE_ROUND2 / "gfs_sunday_runs_6h.csv"
 WEEKLY = config.PROCESSED / "trigger_weekly.csv"

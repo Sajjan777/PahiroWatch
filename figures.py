@@ -6,7 +6,7 @@
   fig4_trigger_test_period.png      trigger score 2023-2026 vs incident weeks
   fig5_bipad_check.png              BIPAD incidents per susceptibility class
 
-Run after steps 9-12. Usage: python 13_figures.py [DATE]
+Run after steps 9-12. Usage: python figures.py [DATE]
 Colour: one red hue, light -> dark, for ordered classes (validated: monotone
 lightness, single hue). The lightest step is deliberately very light (below
 2:1 contrast on white): on a map it is an area fill inside a black district
@@ -194,7 +194,7 @@ def main():
     risk_tif = P / f"risk_class_{week}.tif"
     if not risk_tif.exists():
         raise SystemExit(f"{risk_tif.name} missing: run "
-                         f"12_classes_exposure.py {week} first.")
+                         f"classes_exposure.py {week} first.")
     with rasterio.open(risk_tif) as src:
         tags = src.tags()
 

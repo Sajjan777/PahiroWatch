@@ -11,7 +11,7 @@
        5 Very high top 10 %
 
 2. Weekly risk class for one week (default 2026-07-13, or a date argument).
-   Trigger level from each district's p_adjusted (10_train_trigger.py), so
+   Trigger level from each district's p_adjusted (train_trigger.py), so
    districts can differ in the same week:
        Low       p_adjusted below the 67th percentile of all district-weeks
        Elevated  at or above it
@@ -21,17 +21,17 @@
    Risk class = 1 Low everywhere in a Low week; in an Elevated week
        susceptibility Very high -> 4 Very high, High -> 3 High,
        Moderate -> 2 Moderate, Low / Very low -> 1 Low.
-   The continuous risk index (11_risk_map.py) keeps finer detail.
+   The continuous risk index (risk_map.py) keeps finer detail.
 
 3. Exposure per class, for "All" and per district: area, OSM buildings
    (centroids), schools, health
    facilities (clinics + hospitals; health posts are not in OSM),
-   settlements, motorable road km (same road filter as 06_features.py).
+   settlements, motorable road km (same road filter as features.py).
 
 4. BIPAD check: susceptibility percentile and class at each BIPAD incident
    (mostly ward centroids, so only a rough check).
 
-Usage:  python 12_classes_exposure.py [DATE]
+Usage:  python classes_exposure.py [DATE]
 Outputs (data/processed/):
   susceptibility_class_30m.tif   uint8 1-5, 0 = outside district
   risk_class_<week>.tif          uint8 1-4, 0 = outside district

@@ -1,7 +1,7 @@
 """Step 9c (round-2 variants): Tier 1 Random Forest with earthquake, fault,
 forest-loss and road-type predictors.
 
-Same model and validation as 09_train_susceptibility.py; encode,
+Same model and validation as train_susceptibility.py; encode,
 cross_validate, capture_rates, RF settings and seed are imported from 09
 unchanged (same samples, seed 42, 5 km blocks), only the predictor set and
 (for the *_no2015 runs) the sample set differ.
@@ -22,22 +22,21 @@ CV, spatial CV without 2015 landslides, leave-one-district-out, capture rates.
 No map is produced.
 
 Usage (each run takes a few minutes; results are merged into the outputs):
-  python 09c_train_susceptibility_quake.py current_13 a_quake
-  python 09c_train_susceptibility_quake.py            (all variants)
+  python train_susceptibility_quake.py current_13 a_quake
+  python train_susceptibility_quake.py            (all variants)
 
 Outputs (data/processed/, never overwriting the main files):
   susceptibility_cv_metrics_quake.csv    variant, cv, fold, auc
   susceptibility_importance_quake.csv    variant, feature, auc_drop_mean/std
 """
-import importlib
 import sys
 
 import pandas as pd
 
 import config
 
-s09 = importlib.import_module("09_train_susceptibility")
-s09b = importlib.import_module("09b_train_susceptibility_soil")
+import train_susceptibility as s09
+import train_susceptibility_soil as s09b
 
 SAMPLES_FILE = config.PROCESSED / "susceptibility_samples_quake.csv"
 OUT_METRICS = config.PROCESSED / "susceptibility_cv_metrics_quake.csv"
@@ -82,7 +81,7 @@ def main():
     for run in runs:
         base_name = run.removesuffix("_no2015")
         df = df_all[~is2015].reset_index(drop=True) if run.endswith("_no2015") else df_all
-        # 09b.run_variant = exactly the validation block of 09.main()
+        # train_susceptibility_soil.run_variant = validation block of train_susceptibility.main()
         m, i = s09b.run_variant(run, VARIANTS[base_name], df, categories)
         merge_save(m[["variant", "cv", "fold", "auc"]], OUT_METRICS)
         merge_save(i[["variant", "feature", "auc_drop_mean", "auc_drop_std"]],

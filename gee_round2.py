@@ -1,12 +1,12 @@
 """
-02c_gee_round2.py - Earth Engine exports for the round-2 extra variants.
+gee_round2.py - Earth Engine exports for the round-2 extra variants.
 
 Starts exports to Google Drive (folder PahiroWatch_round2):
   1. hansen_lossyear_30m.tif
         Hansen Global Forest Change (newest release found, see HANSEN_IDS),
         band `lossyear` (0 = no loss, 1..N = loss in 2000+N), uint8, written
         on EXACTLY the terrain_30m.tif grid (same CRS, same pixel corners), so
-        06c needs no resampling. Everything outside the forest data mask is 0.
+        quake_features needs no resampling. Everything outside the forest data mask is 0.
   2. imerg_daily_<years>.csv   (4 files, split by period to keep tasks small)
         GPM IMERG V07 daily district-mean rainfall in mm/day.
         The band `precipitation` is a RATE in mm/hr for each 30-min image, so
@@ -23,18 +23,18 @@ Starts exports to Google Drive (folder PahiroWatch_round2):
         non-overlapping 6-h total. The week (Mon 00 UTC to next Mon 00 UTC)
         = forecast hours 24-192 -> buckets ending at 30, 36, ..., 192 (28).
 
-Days are UTC days, as for CHIRPS in 08_trigger_series.py.
+Days are UTC days, as for CHIRPS in trigger_series.py.
 District means use reduceRegions at a 5 km scale, i.e. the 0.1 / 0.25 deg
 grids are split into 5 km sub-cells so a district mean is close to an
 area-weighted mean (the districts are only a few grid cells wide).
 District names come from the boundary GPKG `district` column
-(config.DISTRICTS keys), as in 02b.
+(config.DISTRICTS keys), as in gee_soil.
 
 Download the files by hand into data/raw/gee_round2/ when the tasks finish
 (https://code.earthengine.google.com/tasks).
 
-Usage:  python 02c_gee_round2.py              (all exports)
-        python 02c_gee_round2.py hansen gfs   (only some)
+Usage:  python gee_round2.py              (all exports)
+        python gee_round2.py hansen gfs   (only some)
 """
 import json
 import sys

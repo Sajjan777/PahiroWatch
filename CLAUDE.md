@@ -58,7 +58,7 @@ files are gone. Remaining for the user: copy a backup off this PC.
   registered (noncommercial). Exports go to Drive folder `pahirowatch_gee`.
   Windows auto-open truncates OAuth URLs at `&`; if re-auth is ever needed,
   open the URL via a local HTML redirect page.
-- Overpass API is frequently down. `03_osm.py --pbf <nepal-latest.osm.pbf>`
+- Overpass API is frequently down. `osm.py --pbf <nepal-latest.osm.pbf>`
   builds OSM layers from the Geofabrik extract instead.
 
 ## Pipeline (run in order from `D:\PahiroWatch`)
@@ -66,20 +66,20 @@ files are gone. Remaining for the user: copy a backup off this PC.
 | Script | Does | Output |
 |---|---|---|
 | `config.py` | shared settings (district, CRS EPSG:32645, dates, paths, GEE project) | — |
-| `01_boundary.py` | geoBoundaries ADM2 → Sindhupalchok (2,501 km²) | `data/processed/district_boundary.gpkg` |
-| `02_gee_layers.py` | starts 5 GEE exports (DEM `COPERNICUS/DEM/GLO30_2024_1`, WorldCover v200, CHIRPS) | Drive → `data/raw/gee/` (manual download) |
-| `03_osm.py` | OSM roads/rivers/buildings/settlements/facilities (Overpass w/ retry+mirrors, or `--pbf FILE`; optional layer names as args) | `data/processed/osm_features.gpkg` |
-| `04_bipad.py` | BIPAD public API, hazard=17 (Landslide), district=24 | `data/raw/bipad_landslide_incidents.csv` |
-| `05_check_data.py` | readiness report, BGS count in district, tier suggestion | console |
-| `06_features.py` | 13-band 30 m predictor stack | `data/processed/features_30m.tif`, `feature_legend.csv` |
-| `07_susceptibility_samples.py` | Tier 1 training table | `data/processed/susceptibility_samples.csv` |
-| `08_trigger_series.py` | Tier 2 weekly table | `data/processed/trigger_weekly.csv` |
-| `09_train_susceptibility.py` | Tier 1 Random Forest, spatial CV (GroupKFold by block), permutation importance, map (~1 min) | `data/processed/susceptibility_30m.tif`, `susceptibility_cv_metrics.csv`, `susceptibility_importance.csv` |
-| `10_train_trigger.py` | Tier 2 weekly logistic, time split 2011–22 / 2023–26, 5 variants (seconds) | `data/processed/trigger_metrics.csv`, `trigger_coefficients.csv`, `trigger_weekly_predictions.csv` |
-| `11_risk_map.py [DATE]` | risk = susceptibility × `p_adjusted` for one week (default 2026-07-13; only weeks with observed rain) | `data/processed/risk_<week_start>.tif` |
-| `12_classes_exposure.py [DATE]` | 5 susceptibility classes (area shares 40/30/10/10/10 %), weekly risk class (trigger Elevated if p_adjusted ≥ 67th pct = 0.259), OSM exposure, BIPAD check | `susceptibility_class_30m.tif`, `risk_class_<week>.tif`, `class_legend.csv`, `exposure_by_class.csv`, `bipad_susceptibility_check.csv` |
-| `13_figures.py [DATE]` | 5 report PNGs (300 dpi), needs matplotlib 3.11.2 | `figures/fig1…fig5*.png` |
-| `14_dashboard.py [--tab X]` / `run_dashboard.bat` | local Dash app http://127.0.0.1:8050 (dash 4.5.0, plotly 7.1.0); 5 tabs; observed-week or rain-scenario mode (refits step 10 rain_core+year model via importlib, matches p_adjusted exactly); maps at 120 m | none (reads outputs) |
+| `boundary.py` | geoBoundaries ADM2 → Sindhupalchok (2,501 km²) | `data/processed/district_boundary.gpkg` |
+| `gee_layers.py` | starts 5 GEE exports (DEM `COPERNICUS/DEM/GLO30_2024_1`, WorldCover v200, CHIRPS) | Drive → `data/raw/gee/` (manual download) |
+| `osm.py` | OSM roads/rivers/buildings/settlements/facilities (Overpass w/ retry+mirrors, or `--pbf FILE`; optional layer names as args) | `data/processed/osm_features.gpkg` |
+| `bipad.py` | BIPAD public API, hazard=17 (Landslide), district=24 | `data/raw/bipad_landslide_incidents.csv` |
+| `check_data.py` | readiness report, BGS count in district, tier suggestion | console |
+| `features.py` | 13-band 30 m predictor stack | `data/processed/features_30m.tif`, `feature_legend.csv` |
+| `susceptibility_samples.py` | Tier 1 training table | `data/processed/susceptibility_samples.csv` |
+| `trigger_series.py` | Tier 2 weekly table | `data/processed/trigger_weekly.csv` |
+| `train_susceptibility.py` | Tier 1 Random Forest, spatial CV (GroupKFold by block), permutation importance, map (~1 min) | `data/processed/susceptibility_30m.tif`, `susceptibility_cv_metrics.csv`, `susceptibility_importance.csv` |
+| `train_trigger.py` | Tier 2 weekly logistic, time split 2011–22 / 2023–26, 5 variants (seconds) | `data/processed/trigger_metrics.csv`, `trigger_coefficients.csv`, `trigger_weekly_predictions.csv` |
+| `risk_map.py [DATE]` | risk = susceptibility × `p_adjusted` for one week (default 2026-07-13; only weeks with observed rain) | `data/processed/risk_<week_start>.tif` |
+| `classes_exposure.py [DATE]` | 5 susceptibility classes (area shares 40/30/10/10/10 %), weekly risk class (trigger Elevated if p_adjusted ≥ 67th pct = 0.259), OSM exposure, BIPAD check | `susceptibility_class_30m.tif`, `risk_class_<week>.tif`, `class_legend.csv`, `exposure_by_class.csv`, `bipad_susceptibility_check.csv` |
+| `figures.py [DATE]` | 5 report PNGs (300 dpi), needs matplotlib 3.11.2 | `figures/fig1…fig5*.png` |
+| `dashboard.py [--tab X]` / `run_dashboard.bat` | local Dash app http://127.0.0.1:8050 (dash 4.5.0, plotly 7.1.0); 5 tabs; observed-week or rain-scenario mode (refits step 10 rain_core+year model via importlib, matches p_adjusted exactly); maps at 120 m | none (reads outputs) |
 
 BGS files were downloaded manually via the BGS accessions API (no form, OGL):
 `https://webservices.bgs.ac.uk/accessions/download/<item>?fileName=<name>`
@@ -140,12 +140,12 @@ BGS files were downloaded manually via the BGS accessions API (no form, OGL):
 
 ## Next steps (proposed, user hasn't started yet)
 
-1. **DONE 2026-11-18** `09_train_susceptibility.py`: RF (500 trees, leaf 5,
+1. **DONE 2026-11-18** `train_susceptibility.py`: RF (500 trees, leaf 5,
    balanced), landcover/geology one-hot. Spatial CV AUC 0.865 ± 0.018
    (random CV 0.880; without 2015 landslides 0.850). Top 20% of area holds
    80% of held-out landslides. Top predictors: northness, elevation,
    eastness. Map is a relative index (0–1), not a probability (1:3 sampling).
-2. **DONE 2026-11-18** `10_train_trigger.py`: L2 logistic, log1p rain,
+2. **DONE 2026-11-18** `train_trigger.py`: L2 logistic, log1p rain,
    class-weighted; threshold = max F1 on train. Test 2023–26 (41/196 incident
    weeks, prevalence 20.9% vs 8.3% train): monsoon-only baseline PR-AUC 0.49;
    rain_core (3 feats) 0.63 / ROC 0.89; rain_all (9 feats, main) 0.56 / 0.87;
@@ -159,11 +159,11 @@ BGS files were downloaded manually via the BGS accessions API (no form, OGL):
    weeks, year fixed at **2025** (user chose; last complete year, reporting
    steady since 2024, no trend extrapolation). Mean for 2025 0.203 vs
    observed 0.212; p_final only 0.114. Adjusts reporting, not hazard.
-3. **DONE 2026-11-18** `11_risk_map.py`: week 2026-07-13 (219 mm, 5
+3. **DONE 2026-11-18** `risk_map.py`: week 2026-07-13 (219 mm, 5
    incidents): p_adjusted 0.637 (rank 40/809), risk max 0.615, top-10% area
    ≥ 0.407. 4 of 5 BIPAD points at 92nd susceptibility percentile (same
    ward centroid), 1 at 24th.
-4. **DONE 2026-11-19** `12_classes_exposure.py`, `13_figures.py`, README
+4. **DONE 2026-11-19** `classes_exposure.py`, `figures.py`, README
    (steps 9–13, results summary, limitations). Trigger levels: 3 levels
    tested, top 5–10 % of weeks no better than rest of Elevated → 2 levels.
    Top 3 susceptibility classes (30 % area): ~47,600 buildings, 229 schools,
@@ -179,7 +179,7 @@ BGS files were downloaded manually via the BGS accessions API (no form, OGL):
    Word. Placeholders left: author name, institution. Backup zip (no .venv,
    171 MB): `C:\Users\LOQ\Documents\PahiroWatch_backup_2026-11-19.zip` —
    C: and D: are the same physical disk, so user must copy it to USB/cloud.
-6. **DONE 2026-11-19** `14_dashboard.py` + `run_dashboard.bat` for the
+6. **DONE 2026-11-19** `dashboard.py` + `run_dashboard.bat` for the
    presentation (user asked for Plotly). Local Dash, not an Artifact, because
    of the no-upload rule. All 5 tabs + scenario mode screenshot-checked with
    headless Edge. Backup zip rebuilt afterwards (includes the dashboard).
@@ -248,7 +248,7 @@ long virtual-time-budget (~120 s) or charts show empty axes.
 **Phase 3 DONE 2026-11-23:** README rewritten for 6 districts; new
 `PahiroWatch_report.docx` (13 pp, A4, TOC; generator only in session
 scratchpad → edit in Word); old one renamed
-`PahiroWatch_report_sindhupalchok.docx`; 13_figures fig5 legend moved to
+`PahiroWatch_report_sindhupalchok.docx`; figures fig5 legend moved to
 upper right (overlapped bars); backup
 `C:\Users\LOQ\Documents\PahiroWatch_backup_2026-11-23.zip` (1.1 GB, no
 .venv/cache/__pycache__, testzip OK). Docs: `PahiroWatch_project_documentation.html`
@@ -302,7 +302,7 @@ Step 1 done: our BGS txt = NGDC 166946 (point version of Jones 12,838 ASM
 inventory); Pre_Sat/Post_Sat Landsat dates for all 2,790 in area but windows
 208–512 d → `bgs_landslides_dated.gpkg` written. Step 2 done: Zenodo 7970874
 (CC-BY-4.0, no README) → data/raw/burrows_s1_timing/; NGDC 166966 polygons
-→ data/raw/bgs_polygons_166966/. `15_timed_landslides.py` → 
+→ data/raw/bgs_polygons_166966/. `timed_landslides.py` → 
 `landslides_timed.gpkg` (layers timed_polygons, timed_points,
 burrows_polygons_in_area). Link: Jones years by crest point → same-year
 polygon (dist 0, area equal); 2019/west by object_id. 138 timed in area
@@ -310,10 +310,10 @@ polygon (dist 0, area equal); 2019/west by object_id. 138 timed in area
 area; 118 Burrows-2019 polygons in area (Test C). Existing CHIRPS points
 cover pixel of 133/138 slides.
 **Step 3 DONE 2026-11-25** (user OK'd: CHIRPS via direct GEE getInfo for all
-138 → `15b_chirps_at_timed.py` / chirps_daily_timed.csv; crest of untimed
+138 → `chirps_at_timed.py` / chirps_daily_timed.csv; crest of untimed
 2019 polygons = highest DEM cell; windows w/o monsoon week dropped, 1).
-`16_timed_tests.py` → timed_landslide_tests.csv (+ case_crossover_weeks_timed,
-test_b_weeks_timed, burrows2019_crests_timed.gpkg); `16b_timed_figure.py` →
+`timed_tests.py` → timed_landslide_tests.csv (+ case_crossover_weeks_timed,
+test_b_weeks_timed, burrows2019_crests_timed.gpkg); `timed_figure.py` →
 figures/fig_rain_failure_vs_control_timed.png. A (98 slides ≤14 d): AUC
 week 0.55, 3-day 0.57, prior30 0.48, p_adjusted 0.54 (CI 0.50–0.58); all
 windows 0.57/0.57/0.57/0.60. B: timed weeks Elevated 93 % vs 81 % other;
@@ -330,11 +330,11 @@ docs section + README paragraph like section 18. Stop points: after GEE
 scripts (reached 2026-11-25), after Phase A results.
 Done: config (ROUND2_DRIVE_FOLDER `PahiroWatch_round2`, GEE_ROUND2 =
 data/raw/gee_round2, SHAKEMAP_DIR, FAULTS_DIR, IMERG_START,
-FORECAST_TEST_START); `02c_gee_round2.py` (Hansen 2025_v1_13 lossyear on
+FORECAST_TEST_START); `gee_round2.py` (Hansen 2025_v1_13 lossyear on
 exact terrain grid; IMERG V07 daily district mean = mean mm/hr × 24, 4 CSVs
 by period, data reach 2026-11-24; GFS Sunday 00Z runs 2023-01-01…2026-09-27,
 hours 30..192 step 6; dry-run checked, NOT started — user runs it);
-`03c_hazard_downloads.py` run: preferred ShakeMaps = atlas v1 (grid.xml, PGA
+`hazard_downloads.py` run: preferred ShakeMaps = atlas v1 (grid.xml, PGA
 %g), GEM harmonized gpkg. GFS check: precip resets every 6 h, so multiples of
 6 = non-overlapping buckets. Findings: no GEM fault inside area, 8 within
 50 km (3 are fold axes); 829 of 2,789 BGS landslides predate 2001 (Hansen
@@ -365,7 +365,7 @@ README paragraph + artifact republished (v6; artifact is shared with the org,
 not private). Not done: report.docx not updated with round 2; backup zip.
 
 ## Robustness EXTRA tests (2026-11-26, main models unchanged)
-From a project review. `17_robustness_tests.py` (imports 09/10 functions,
+From a project review. `robustness_tests.py` (imports 09/10 functions,
 ~4 min) → `robustness_{susceptibility,trigger,calibration}_robust.csv`.
 MD5 check: all 38 earlier csv/tif in data/processed unchanged. Tier 1 AUC:
 main 0.869, no >4,500 m/snow/moss 0.855, no northness 0.841, no aspect 0.826,
@@ -375,7 +375,7 @@ no landcover 0.863, no OSM 0.869; uniform-area capture 57/78/85 % (main
 Train-only calibration (year=2022): mean p 0.092 vs obs 0.174. README updated
 (run + results + limitations: risk index not per-cell probability; nowcast).
 Dashboard not updated; no new backup zip (report + docs: see next lines).
-2026-11-26 second set: `18_robustness_tests_2.py` → robustness2_*_robust.csv.
+2026-11-26 second set: `robustness_tests_2.py` → robustness2_*_robust.csv.
 10/20 km blocks 0.868/0.866; dedup (17) 0.869; flat aspect (9 samples) 0.869;
 class frequency ratios 0.08/0.39/**0.76 (Moderate < 1)**/2.0/5.7 (classes NOT
 changed; 50/25/15/10 would be monotonic); trigger w/o partial week 0.834/0.502;
@@ -407,3 +407,17 @@ data/figure files byte-identical (16's gpkg identical in content, only the
 GPKG timestamp differed, original restored); dashboard: 56 callback calls OK.
 Backup zips in C:/Users/LOQ/Documents (11-19, 11-23) are outside the project
 and were not touched.
+
+## Rename 2026-11-27 (user: file names must start with letters)
+All scripts lost their number prefix (01_boundary.py → boundary.py, ...,
+18_robustness_tests_2.py → robustness_tests_2.py); run order is now listed
+at the top of README ("Run order"). Notes above were updated by name
+(old 2-digit stems replaced); "step N" still means the README order.
+importlib workarounds replaced by plain imports (e.g. `import
+train_susceptibility as s09`). gee_soil.py, soil_features.py and
+soil_moisture_weekly.py now have main() + guard (they ran on import).
+Incident while verifying: importing gee_soil.py started its 3 GEE exports;
+2 cancelled, soilgrids_250m COMPLETED → an extra copy sits in Drive folder
+PahiroWatch_soil (user can delete it); soil_features rebuilt
+features_30m_soil.tif on import → deleted again. Verified after rename:
+all 90 data/figure files byte-identical; dashboard 56 callback calls OK.

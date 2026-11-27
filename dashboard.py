@@ -1,7 +1,7 @@
 """Step 14: interactive dashboard for presenting results and predictions.
 
 Runs locally (nothing is uploaded) and works offline:
-    .venv\\Scripts\\python -X utf8 14_dashboard.py
+    .venv\\Scripts\\python -X utf8 dashboard.py
 then open http://127.0.0.1:8050 in a browser. Stop with Ctrl+C.
 Optional: --tab forecast|where|when|exposure|data  to open on another tab
 (default: overview).
@@ -34,7 +34,6 @@ of its own district. The scenario mode refits the step 10 model
 (rain_core + district + year, unweighted, year fixed at 2025) at start-up,
 so its probability equals p_adjusted.
 """
-import importlib
 import sys
 import warnings
 
@@ -48,7 +47,7 @@ from dash import Dash, Input, Output, dash_table, dcc, html
 
 import config
 
-trig = importlib.import_module("10_train_trigger")   # same model code as step 10
+import train_trigger as trig   # same model code as step 10
 
 P = config.PROCESSED
 DISPLAY_FACTOR = 4                       # 30 m -> 120 m for display
@@ -57,7 +56,7 @@ ALL = "All"
 NAMES = list(config.DISTRICTS)
 CODE = {n: i + 1 for i, n in enumerate(NAMES)}
 
-# colours (shared with 13_figures.py)
+# colours (shared with figures.py)
 RAMP, RISK_COLORS = config.RAMP, config.RISK_COLORS
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 # categorical palette slots 1-6, fixed per district (colour follows the entity)
