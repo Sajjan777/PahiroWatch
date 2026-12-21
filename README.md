@@ -17,7 +17,8 @@ A summary of the results is at the end of this file. Shared settings
 5. `check_data.py` → 6. `features.py` → 7. `susceptibility_samples.py` →
 8. `trigger_series.py` → 9. `train_susceptibility.py` → 10. `train_trigger.py` →
 11. `risk_map.py` → 12. `classes_exposure.py` → 13. `figures.py` →
-14. `dashboard.py` (or `run_dashboard.bat`).
+14. `dashboard.py` (or `run_dashboard.bat`) → 15. `live_update.py` (daily,
+scheduled; or `run_live_update.bat`).
 Extra tests (optional, never change the main outputs) are listed further down.
 
 | # | Data | Source | How |
@@ -197,11 +198,75 @@ date first.
 python dashboard.py          (or double-click run_dashboard.bat)
 ```
 Opens a local Plotly Dash app at http://127.0.0.1:8050 (runs offline,
-nothing is uploaded; takes ~10 s to start). A district selector (All / each
-district) at the top controls every tab. Tabs: weekly forecast (pick any
-observed week, or set a rain scenario with sliders), susceptibility, rainfall
-trigger, exposure & validation, data & limitations. `--tab where` (or
-`when`, `exposure`, `data`) opens on another tab. Stop with Ctrl+C.
+nothing is uploaded; takes ~10 s to start; map backgrounds are OpenStreetMap
+tiles, so they need internet). A district selector (All / each district) at
+the top controls every tab. Four cards at the top show the headline numbers
+(susceptibility AUC, AUC on an unseen district, trigger PR-AUC, buildings in
+the top 30 % area). Tabs:
+- **Overview**: six key charts with one-line captions (season, incident rate
+  by rain, incidents per year, people affected per year, rain in the days
+  before a landslide, wet-ground model curve).
+- **Live (daily update)**: last 7 days and next 7 days (see step 15), live
+  risk-class map, trigger per district, last 26 weeks, SMAP soil moisture.
+- **Weekly forecast**: pick any observed week, or set a rain scenario with
+  sliders; trigger probability, risk map, exposure.
+- **Where: susceptibility**: map, capture chart, predictor comparison,
+  slope/elevation and land cover/geology frequency ratios, class mix,
+  feature importance, leave-one-district-out test.
+- **When: rainfall trigger**: written for non-specialists ("danger score",
+  "skill" = PR-AUC); test-year score lines, warning trade-off, lift by score
+  group, skill per district, method comparison, which rain matters most.
+  Charts already on Overview are not repeated here.
+- **Exposure & validation**: exposure per class and district, BIPAD check,
+  ten deadliest incidents vs trigger level.
+- **Data sources**: two full-width tables (data used to build the models;
+  data fetched every morning for the live update).
+
+Chart style: no toolbar, no grid lines, no dashed reference lines, no
+drag/zoom (only the three OSM maps zoom and pan); hover tooltips kept.
+`--tab live` (or `forecast`, `where`, `when`, `exposure`, `data`) opens on
+another tab. Stop with Ctrl+C.
+
+**Step 15: live daily update (added 2026-12-09)**
+```
+python live_update.py        (or run_live_update.bat)
+```
+Runs by itself every day at **6:00 AM** (Windows Task Scheduler task
+"PahiroWatch live update", wakes the PC, runs late if the PC was off; was
+4:00 AM until 2026-12-21). Writes only to `data/live/`; the main outputs are
+never changed. Takes about 3 minutes; log in `data/live/live_update.log`.
+- Fetches from Google Earth Engine (direct `getInfo`, no Drive; 10-day
+  chunks, retries on HTTP 429): NASA **IMERG V07** daily district rain
+  (`NASA/GPM_L3/IMERG_V07`, from 2026-11-01), NASA **SMAP L4** daily soil
+  moisture (`NASA/SMAP/SPL4SMGP/008`, from 2026-01-01, display only) and the
+  newest complete 00 UTC **NOAA GFS** run (`NOAA/GFS0P25`). Also fetches new
+  BIPAD incidents.
+- IMERG is used because CHIRPS in Earth Engine stops at 2026-09-30. The live
+  trigger model is rain_core + district + year refitted on
+  `trigger_weekly_imerg.csv` (year fixed at 2025); live cut-off for Elevated
+  = 67th percentile = 0.173. The IMERG model is a little weaker (test ROC
+  0.815 vs 0.834 with CHIRPS).
+- **Nowcast:** a rolling 7-day window ending on the newest usable IMERG day
+  (usually 1–2 days old). A day counts as usable with at least 36 half-hourly
+  images (some IMERG days in Earth Engine stay incomplete).
+- **Outlook:** next 7 days from GFS (forecast hours 30–192 = run day +1…+7),
+  with the prior 30 days from IMERG (gap days filled with that day's own GFS
+  hours 6–24). The outlook has not been validated with the IMERG model. The
+  ~2 days between the nowcast end and the outlook start are covered by
+  neither.
+- Outputs: `latest_status.csv`, `rolling_7d_live.csv`, `gfs_runs_live.csv`,
+  `outlook_live.csv`, `trigger_predictions_live.csv`,
+  `trigger_weekly_imerg_live.csv`, `imerg_daily_live.csv`,
+  `smap_daily_live.csv`, `bipad_incidents_live.csv`, `risk_now_live.tif`,
+  `risk_class_now_live.tif`, `risk_class_outlook_live.tif` (fixed names,
+  rewritten every run). Older `risk_<week>_live.tif` files are left in place.
+- The dashboard re-reads `data/live/` when `latest_status.csv` changes
+  (checked every 30 min).
+- If `pyproj` is blocked by Smart App Control, `config.read_boundary()` falls
+  back to GDAL (same result).
+
+To run it by hand (e.g. before a presentation): `cd D:\PahiroWatch`, then
+`.\run_live_update.bat`.
 
 **Extra test: soil and wetness variants (optional, 2026-11-23)**
 
@@ -261,6 +326,15 @@ python robustness_tests.py   Tier 1 CV variants, uniform-area capture, Tier 2 bl
 python robustness_tests_2.py larger CV blocks, duplicates, flat aspect, class cut-offs, partial week, one row per week (~3 min)
 ```
 
+**Extra test: SMAP satellite soil moisture (optional, 2026-12)**
+
+Tests whether NASA SMAP L4 soil moisture improves the weekly trigger model.
+New files end in `_smap`. Nothing in the main outputs changes.
+```
+python smap_history.py       SMAP L4 daily per district from 2015-03-31 → data/raw/gee_soil/smap_l4_daily.csv
+python train_trigger_smap.py train 2015–22, test 2023–26 → *_smap.csv, smap_comparison.csv
+```
+
 ## Folder layout
 
 ```
@@ -294,6 +368,8 @@ data/
       features_comparison_round2.csv           round-2 test
     *_timed.*, landslides_timed.gpkg, timed_landslide_tests.csv   timed test
     robustness*_robust.csv                     robustness tests
+    *_smap.csv, smap_comparison.csv            SMAP test
+  live/                  daily live update outputs (step 15) + live_update.log
 figures/
   fig1_susceptibility_classes.png ... fig5_bipad_check.png    step 13
   fig_rain_failure_vs_control_timed.png                        timed_figure.py
@@ -497,6 +573,21 @@ unchanged; reruns reproduce 0.869 (Tier 1) and 0.833 / 0.501 (Tier 2) exactly.
   cell; only High and Very high are above average. A 50/25/15/10 % split
   would give ratios 0.11 / 0.49 / 1.67 / 5.75. Classes were not changed.
 
+**Extra test: SMAP soil moisture (2026-12, `*_smap.csv`).** SMAP measures
+the natural L-band microwave emission of the soil (about 1.4 GHz; wet soil
+emits less); Level 4 combines it with a land model (surface 0–5 cm, root
+zone 0–100 cm, 9 km, 3-hourly). SMAP starts 2015-03-31, so all variants were
+trained on 2015–2022 and tested on 2023–2026: rain_core PR-AUC 0.499;
+rain_core + SMAP 0.483 (change −0.015, 95 % CI −0.036…+0.004); SMAP only
+0.374; rain_core + ERA5-Land 0.507. SMAP root-zone moisture correlates 0.79
+with prior-30-day rain, so it adds little new information. Verdict: no
+gain; the main model stays rain-only. SMAP is still fetched daily and shown
+on the dashboard Live tab for information.
+
+**Live system status example (run of 2026-12-21):** nowcast window
+2026-12-12…12-18, outlook 2026-12-21…12-27, all six districts Low
+(p 0.001–0.003); newest BIPAD incident 2026-10-31.
+
 ## Limitations
 
 - Susceptibility and risk maps are **relative indices**, not probabilities
@@ -520,15 +611,91 @@ unchanged; reruns reproduce 0.869 (Tier 1) and 0.833 / 0.501 (Tier 2) exactly.
 - The trigger model uses rain already observed in the week (a nowcast). With
   GFS forecast rain (round 2) ranking skill is similar but alerts are less
   precise.
+- BIPAD casualty figures (dashboard "people affected") count only incidents
+  BIPAD filed under hazard = Landslide in the six districts. Floods, glacial
+  lake outbursts, the 2015 earthquake and mixed events are filed under other
+  hazards, so the real disaster toll is much higher.
+- Live system: the IMERG-based model is slightly weaker than the CHIRPS
+  model; the GFS outlook is not validated with it; the live run depends on
+  this PC being on (a server would be needed for real operation).
+- The BGS 2015 landslides include the Gorkha earthquake year (co-seismic plus
+  monsoon); a run without them gives AUC 0.863.
 
-## Notes
+## Project rules
 
-- All scripts were run on this PC (Windows 11, Python 3.11) between
-  2026-11-17 and 2026-11-20. Some package versions are pinned in
-  `requirements.txt` because newer builds are blocked by Windows Smart App
-  Control.
-- If `pyogrio` once fails with "GDAL DLL could not be found", rerun; it has
-  happened when the PC was low on memory.
+- File formats: **GeoTIFF for rasters, GeoPackage for vectors, CSV for
+  tables.** Don't change the data plan, folder structure or file formats
+  without agreement.
+- Never make up data or create placeholder files. If something can't be
+  downloaded or done, say so.
+- Nothing is uploaded anywhere, with these agreed exceptions: the project
+  documentation artifact (https://claude.ai/artifact/JGDxJHxj7WGtazFqcnQP2E),
+  the beginner teaching guide (https://claude.ai/artifact/2Hc4J8TNwZ1oxhWS3yxUhR)
+  and the presentation prep doc (https://claude.ai/artifact/4N9kfX1Ur7yWHoATvTvHkv).
+  The code and docs are in a **local** git repository with no remote (data,
+  `.venv` and large files are ignored); never push.
+- Extra tests never overwrite main outputs; their files carry a suffix
+  (`_soil`, `_quake`, `_imerg`, `_forecast`, `_timed`, `_robust`, `_smap`).
+- Instructions for manual steps are written as clear, numbered steps.
+
+## Environment and running notes
+
+- Windows 11, Python 3.11, project venv `D:\PahiroWatch\.venv`. Run scripts
+  with `.venv\Scripts\python <script>.py` and set `PYTHONIOENCODING=utf-8`
+  (or use `python -X utf8`): the console is cp1252 and Nepali names or `km²`
+  otherwise crash prints.
+- **Windows Smart App Control** blocks DLLs from very new wheels
+  ("DLL load failed … An Application Control policy has blocked this file").
+  Pinned workarounds in `requirements.txt`, e.g. `pandas<3`,
+  `rasterio==1.4.3`. After installing any compiled package, test the import;
+  if blocked, use the previous release and pin it. Smart App Control cannot
+  be switched back on once off, so do not switch it off.
+- `pyproj` was blocked on 2026-12-09; `config.read_boundary()` falls back to
+  GDAL. If `pyogrio` once fails with "GDAL DLL could not be found", rerun; it
+  has happened when the PC was low on memory.
+- The PC has ~16 GB RAM but is often low on free memory; long background
+  jobs have been killed. Prefer foreground runs under 10 minutes.
+- Google Earth Engine: project ID `pahirowatch` (noncommercial, already
+  authenticated). Drive exports go to folder `pahirowatch_gee` (soil test:
+  `PahiroWatch_soil`, round 2: `PahiroWatch_round2`) and are downloaded by
+  hand. If re-authentication is ever needed: Windows truncates the OAuth URL
+  at `&`, so open it via a local HTML redirect page.
+- The Overpass API is often down: `osm.py --pbf <nepal-latest.osm.pbf>`
+  builds the OSM layers from a Geofabrik extract instead. The 2026-11-19
+  extract used here was not kept; a new one would not match exactly.
+- BGS files were downloaded by hand via the BGS accessions API (no form,
+  OGL): `https://webservices.bgs.ac.uk/accessions/download/<item>?fileName=<name>`
+  (landslides item 166946, geology item 165666). The landslide text file has a
+  title line (`skiprows=1`, `encoding="latin-1"`); `POINT_X/POINT_Y` are UTM
+  45N (not stated in the file; checked by location).
+- BIPAD's 792 incidents have few distinct coordinates (mostly ward or
+  municipality centres), which is why the trigger works per district, not
+  per cell.
+- Headless screenshots of the dashboard need a long virtual-time budget
+  (~120 s) or the charts show empty axes.
+- Backups: `C:\Users\LOQ\Documents\PahiroWatch_backup_2026-11-19.zip` and
+  `…_2026-11-23.zip` (C: and D: are the same physical disk: copy them off
+  this PC). Neither includes the later extra tests or the live update.
+- Original toolkit copy: `~/Downloads/pahirowatch_data/` (untouched).
+
+## Project history
+
+| Date | Step |
+|---|---|
+| 2026-11-17 – 11-19 | Data collected; Sindhupalchok-only version built (later archived and then deleted) |
+| 2026-11-18 | Hybrid plan chosen: Tier 1 "where" (Random Forest on BGS) + Tier 2 "when" (weekly rain trigger on BIPAD); main trigger model = rain_core; p_adjusted with year fixed at 2025 |
+| 2026-11-19 – 11-23 | Extended to six districts; README, report, figures, dashboard |
+| 2026-11-23 | Extra test: soil and wetness (no gain) |
+| 2026-11-25 | Extra tests: round 2 (earthquake, forest loss, road type, IMERG, GFS) and timed landslides |
+| 2026-11-26 | Robustness tests; project cleaned (only files needed to run kept; Word reports removed, still in git history) |
+| 2026-11-27 | Scripts renamed without number prefixes; run order kept in this README |
+| 2026-12-09 – 12-15 | Live daily update (IMERG, SMAP, GFS, BIPAD); rolling 7-day nowcast + 7-day outlook |
+| 2026-12-10 – 12-11 | Dashboard: Overview tab, insight charts, OSM map tiles, restyle, zoomable maps |
+| 2026-12 | Extra test: SMAP soil moisture (no gain) |
+| 2026-12-21 | Live update moved to 6:00 AM; dashboard simplified for a general audience (duplicate charts removed, reference lines removed, plain-language When tab, Data sources tab, shorter top cards); `CLAUDE.md` merged into this README and removed |
+
+## Licences and citations
+
 - Data licences: CHIRPS (public domain), Copernicus DEM and ESA WorldCover
   (free with attribution), OpenStreetMap (ODbL), geoBoundaries (CC BY 4.0),
   BGS (Open Government Licence). Check the BIPAD terms on its portal.

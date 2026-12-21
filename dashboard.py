@@ -1,18 +1,27 @@
 """Step 14: interactive dashboard for presenting results and predictions.
 
-Runs locally (nothing is uploaded) and works offline:
+Runs locally (nothing is uploaded). Map backgrounds are OpenStreetMap tiles
+that the browser loads from the internet; offline, maps show on a blank
+background (everything else works offline). Start with:
     .venv\\Scripts\\python -X utf8 dashboard.py
 then open http://127.0.0.1:8050 in a browser. Stop with Ctrl+C.
-Optional: --tab forecast|where|when|exposure|data  to open on another tab
+Optional: --tab live|forecast|where|when|exposure|data  to open on another tab
 (default: overview).
 
-Reads only existing outputs of steps 9-12 (no files are written).
+Reads only existing outputs of steps 9-12 and data/live/ (no files are written).
 A district selector at the top switches every tab between all six
 districts and one district.
 Tabs:
   0 Overview         six key charts with one-line captions (season, rain vs
-                     incident rate, test-year lift, frequency ratio,
-                     incidents per year, people affected per year)
+                     incident rate, incidents per year, people affected per year, rain in
+                     the days before a landslide, wet-ground model curve)
+                     New 2026-12-10 elsewhere: warning trade-off (When),
+                     slope/elevation frequency ratio (Where), deadliest
+                     incidents vs trigger level (Exposure)
+  Live               latest daily run of live_update.py: last 7 days (nowcast)
+                     and next 7 days (GFS outlook), trigger per district, live
+                     risk-class maps (toggle), last 26 weeks
+                     of rain, SMAP soil moisture (re-read when files change)
   1 Weekly forecast  pick an observed week, or set a rain scenario with
                      sliders; shows trigger probability, risk map, exposure,
                      per-district trigger bars, this week vs all past weeks
@@ -20,30 +29,36 @@ Tabs:
                      distributions, land cover / geology frequency ratio,
                      class mix per district, feature importance, spatial CV,
                      leave-one-district-out test
-  3 When             trigger model on unseen test years, lift by score
-                     quintile, incident rate by rain band, seasonality,
-                     incidents per year, model comparison
+  3 When             trigger model on unseen test years, warning trade-off,
+                     lift by score quintile, per-district PR-AUC, model
+                     comparison, odds ratios (charts already on Overview are
+                     not repeated here, user 2026-12-21)
   4 Exposure & check exposure per class (count and per km²), High/Very
                      high exposure per district, BIPAD vs susceptibility
-  5 Data & limits    data sources and limitations
+  5 Data sources     data sources table
 
-Maps: the 30 m grid is averaged to 120 m (4 x 4 blocks); the all-district
-view shows every 2nd of those cells (240 m) so the browser stays fast. Class
+Maps: the 30 m grid is averaged to 120 m (4 x 4 blocks), reprojected to Web
+Mercator and drawn as a see-through image over OpenStreetMap; the
+all-district view uses every 2nd cell (240 m) so the browser stays fast. Class
 cut-offs are the same as in step 12. Each cell uses the trigger probability
 of its own district. The scenario mode refits the step 10 model
 (rain_core + district + year, unweighted, year fixed at 2025) at start-up,
 so its probability equals p_adjusted.
 """
+import base64
+import functools
+import io
 import sys
 import warnings
 
-import geopandas as gpd
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import rasterio
+from PIL import Image
+from plotly.colors import sample_colorscale
 from plotly.subplots import make_subplots
-from dash import Dash, Input, Output, dash_table, dcc, html
+from dash import Dash, Input, Output, dcc, html
 
 import config
 
@@ -56,18 +71,27 @@ ALL = "All"
 NAMES = list(config.DISTRICTS)
 CODE = {n: i + 1 for i, n in enumerate(NAMES)}
 
-# colours (shared with figures.py)
-RAMP, RISK_COLORS = config.RAMP, config.RISK_COLORS
-BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
+# ---- design tokens (dashboard only; figures.py keeps config.RAMP) -----------
+# All palettes checked with the dataviz skill's validate_palette.js (light mode):
+# categorical slots pass CVD/normal-vision separation; the class ramp is one hue
+# (spread 15 deg), lightness monotone, light end 2.1:1 on white.
+RAMP = ["#f79a7c", "#ee6744", "#d63a26", "#a31f1c", "#650d14"]   # classes 1-5
+RISK_COLORS = [RAMP[0], RAMP[2], RAMP[3], RAMP[4]]                  # risk 1-4
+BLUE, ORANGE, AQUA, VIOLET = "#257de0", "#f47230", "#00b894", "#6a4ce2"
 # categorical palette slots 1-6, fixed per district (colour follows the entity)
-DIST_COLOR = dict(zip(config.DISTRICTS, ["#2a78d6", "#eb6834", "#1baf7a",
-                                         "#eda100", "#e87ba4", "#008300"]))
-RAMP_SCALE = [[k / 4, c] for k, c in enumerate(RAMP)]   # continuous version of RAMP
-INK, INK2, MUTED, GRID, AXIS = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
-PAGE, CARD = "#f9f9f7", "#ffffff"
+DIST_COLOR = dict(zip(config.DISTRICTS, ["#257de0", "#f47230", "#00b894",
+                                         "#f2a600", "#ee7fac", "#008a17"]))
+# map index / heatmap: same hue, lightest step may recede to near-white (sequential)
+INDEX_SCALE = [[0, "#fff3ee"], [0.25, RAMP[0]], [0.5, RAMP[1]], [0.7, RAMP[2]],
+               [0.85, RAMP[3]], [1, RAMP[4]]]
+# ink and chrome: cool slate instead of grey-beige
+INK, INK2, MUTED, GRID, AXIS = "#0f1b2d", "#3d4b60", "#7b8798", "#e2e8f0", "#b9c4d3"
+PAGE, CARD, TINT = "#eef2f7", "#ffffff", "#f5f8fc"
+HEADER_BG = "linear-gradient(120deg, #0f2a44 0%, #164e6e 55%, #137a72 100%)"
+SHADOW = "0 1px 2px rgba(15,27,45,0.06), 0 4px 14px rgba(15,27,45,0.06)"
 SUS_LABELS = list(config.SUS_LABELS.values())
 RISK_LABELS = list(config.RISK_LABELS.values())
-FONT = "Segoe UI, Arial, sans-serif"
+FONT = "Segoe UI, system-ui, -apple-system, Arial, sans-serif"
 
 
 # =========================================================== load data ======
@@ -91,37 +115,52 @@ CODES = _codes30[_c::DISPLAY_FACTOR, _c::DISPLAY_FACTOR][:SUS.shape[0], :SUS.sha
 del _codes30
 SUS[CODES == 0] = np.nan
 SUS_CLASS = np.where(np.isnan(SUS), np.nan, np.digitize(SUS, CUTS) + 1)
-cell = T.a * DISPLAY_FACTOR
-XS = T.c + cell * (np.arange(SUS.shape[1]) + 0.5)
-YS = T.f - cell * (np.arange(SUS.shape[0]) + 0.5)
 
-DISTRICT = gpd.read_file(config.BOUNDARY_FILE).to_crs(config.TARGET_CRS)
+DISTRICT = config.read_boundary(config.TARGET_CRS)   # works if pyproj is blocked
+
+
+# ---- web map (OpenStreetMap background) -------------------------------------
+# Web maps use Web Mercator (EPSG:3857). The 120 m display grid (EPSG:32645) is
+# reprojected ONCE as a lookup table: WEB_IDX[r, c] = flat index of the source
+# cell (-1 = outside). Any display-grid array then becomes a web-map image with
+# one take(). rasterio/GDAL does the reprojection (pyproj may be blocked).
+def _web_index():
+    from rasterio.warp import Resampling, calculate_default_transform, reproject
+    h, w = SUS.shape
+    src_t = T * rasterio.Affine.scale(DISPLAY_FACTOR)
+    bounds = (src_t.c, src_t.f + h * src_t.e, src_t.c + w * src_t.a, src_t.f)
+    dst_t, dw, dh = calculate_default_transform(config.TARGET_CRS, "EPSG:3857", w, h, *bounds)
+    idx = np.full((dh, dw), -1, dtype="int32")
+    reproject(np.arange(h * w, dtype="int32").reshape(h, w), idx,
+              src_transform=src_t, src_crs=config.TARGET_CRS, dst_transform=dst_t,
+              dst_crs="EPSG:3857", resampling=Resampling.nearest, src_nodata=-1, dst_nodata=-1)
+    return idx, dst_t
+
+
+WEB_IDX, WEB_T = _web_index()
+WEB_CODE = np.where(WEB_IDX >= 0, CODES.ravel()[np.maximum(WEB_IDX, 0)], 0)
+EARTH_R = 6378137.0                      # Web Mercator sphere radius (m)
+
+
+def merc_to_lonlat(x, y):
+    return (np.degrees(np.asarray(x) / EARTH_R),
+            np.degrees(2 * np.arctan(np.exp(np.asarray(y) / EARTH_R)) - np.pi / 2))
 
 
 def outline(geoms):
-    bx, by = [], []
+    lon, lat = [], []
     for geom in geoms:
         for poly in (geom.geoms if geom.geom_type == "MultiPolygon" else [geom]):
             x, y = poly.exterior.xy
-            bx += list(x) + [None]
-            by += list(y) + [None]
-    return bx, by
+            lon += list(x) + [None]
+            lat += list(y) + [None]
+    return lon, lat
 
 
-OUTLINES = {ALL: outline(DISTRICT.geometry)}
-OUTLINES.update({n: outline(DISTRICT[DISTRICT.district == n].geometry) for n in NAMES})
-LABEL_PTS = {n: p for n, p in zip(DISTRICT.district,
-                                  DISTRICT.geometry.representative_point())}
-
-
-def view(district):
-    """Row/column slices (and a mask) of the 120 m display grid for a view."""
-    if district == ALL:
-        rs = cs = slice(None, None, ALL_STEP)
-        return rs, cs, None
-    rows, cols = np.nonzero(CODES == CODE[district])
-    rs, cs = slice(rows.min(), rows.max() + 1), slice(cols.min(), cols.max() + 1)
-    return rs, cs, CODES[rs, cs] == CODE[district]
+_dll = config.read_boundary(4326)       # lon/lat for outlines and labels
+OUTLINES = {ALL: outline(_dll.geometry)}
+OUTLINES.update({n: outline(_dll[_dll.district == n].geometry) for n in NAMES})
+LABEL_PTS = {n: p for n, p in zip(_dll.district, _dll.geometry.representative_point())}
 
 
 WEEKLY = trig.load_weekly()              # adds the district 0/1 columns
@@ -146,13 +185,11 @@ CAT_NAMES = {b: dict(zip(g.code.astype(int), g.label)) for b, g in _leg.groupby(
 N_BGS = int(SAMPLES.label.sum())
 N_NEG = int((SAMPLES.label == 0).sum())
 
-# BIPAD incidents with UTM coordinates and Monday week start (Nepal date)
+# BIPAD incidents with lon/lat and Monday week start (Nepal date)
 _b = pd.read_csv(config.BIPAD_FILE)
-_g = gpd.GeoDataFrame(_b, geometry=gpd.points_from_xy(_b.longitude, _b.latitude),
-                      crs="EPSG:4326").to_crs(config.TARGET_CRS)
 _local = pd.to_datetime(_b.incident_on.str[:10])
 BIPAD = pd.DataFrame({
-    "x": _g.geometry.x, "y": _g.geometry.y, "date": _local.dt.date,
+    "lon": _b.longitude, "lat": _b.latitude, "date": _local.dt.date,
     "district": _b.district,
     "week_start": (_local - pd.to_timedelta(_local.dt.weekday, unit="D")),
     "title": _b.title.astype(str), "deaths": _b.deaths.fillna(0).astype(int),
@@ -180,7 +217,6 @@ SP_AUC, SP_SD = cv_value("spatial_groupkfold", "mean"), cv_value("spatial_groupk
 LODO_AUC, LODO_SD = (cv_value("leave_one_district_out", "mean"),
                      cv_value("leave_one_district_out", "std"))
 LODO = {n: cv_value("leave_one_district_out", n) for n in NAMES}
-CAP20 = cv_value("spatial_groupkfold", "capture_top20pct")
 MET = METRICS.set_index("variant")
 TOP3_ALL = EXPO_SUS[(EXPO_SUS["class"] >= 3) & (EXPO_SUS.district == ALL)]
 Q = WEEKLY[["rain_total_mm", "rain_prior_30d_mm"]].quantile([0.5, 0.9])
@@ -203,66 +239,118 @@ def base_layout(fig, height=460, title=None):
         margin=dict(l=10, r=10, t=(115 if sub else 100) if title else 40, b=10),
         title=t,
         paper_bgcolor=CARD, plot_bgcolor=CARD,
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0, bgcolor="rgba(0,0,0,0)"),
-        hoverlabel=dict(font=dict(family=FONT)),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0, bgcolor="rgba(0,0,0,0)",
+                    font=dict(color=INK2, size=13)),
+        hoverlabel=dict(font=dict(family=FONT, color=INK, size=13), bgcolor="white",
+                        bordercolor=AXIS),
+        barcornerradius=4,               # rounded bar ends
     )
-    fig.update_xaxes(gridcolor=GRID, linecolor=AXIS, zeroline=False)
-    fig.update_yaxes(gridcolor=GRID, linecolor=AXIS, zeroline=False)
+    # no grid lines; no dragging/zooming (axes fixed, drag does nothing)
+    fig.update_layout(dragmode=False)
+    axis = dict(showgrid=False, linecolor=AXIS, linewidth=1, zeroline=False, fixedrange=True,
+                ticks="outside", tickcolor=AXIS, ticklen=4,
+                tickfont=dict(color=MUTED, size=12), title_font=dict(color=INK2, size=13))
+    fig.update_xaxes(**axis)
+    fig.update_yaxes(**axis)
     return fig
 
 
-def discrete_scale(colors):
-    n, scale = len(colors), []
-    for k, c in enumerate(colors):
-        scale += [[k / n, c], [(k + 1) / n, c]]
-    return scale
+def _rgb(c):
+    """'#rrggbb' or 'rgb(r, g, b)' -> (r, g, b)."""
+    if c.startswith("#"):
+        return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+    return tuple(int(float(v)) for v in c[c.index("(") + 1:-1].split(",")[:3])
+
+
+INDEX_LUT = np.array([_rgb(c) for c in sample_colorscale(INDEX_SCALE, np.linspace(0, 1, 256))],
+                     dtype="uint8")
+MAP_W, MAP_H = 820, 600                  # approx. plot area (px), for the start zoom
 
 
 def map_figure(grid, district, kind, labels=None, colors=None, title=None,
                points=None, zmax=None):
-    """grid: an array on the 120 m display grid; cropped to the view here."""
-    rs, cs, mask = view(district)
-    z = grid[rs, cs]
-    if mask is not None:
-        z = np.where(mask, z, np.nan)
-    xs, ys = XS[cs], YS[rs]
-    fig = go.Figure()
+    """grid: an array on the 120 m display grid. It is drawn as a see-through
+    image over OpenStreetMap tiles (tiles need internet; offline the colours,
+    outlines and labels still show on a blank background)."""
+    vals = np.full(WEB_IDX.shape, np.nan, dtype="float32")
+    ok = WEB_IDX >= 0
+    vals[ok] = grid.ravel()[WEB_IDX[ok]]
+    if district != ALL:
+        vals[WEB_CODE != CODE[district]] = np.nan
+    rows, cols = np.nonzero(np.isfinite(vals))
+    r0, r1, c0, c1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
+    step = ALL_STEP if district == ALL else 1          # smaller image for the big view
+    vals = vals[r0:r1:step, c0:c1:step]
+
+    # colour the cells: RGBA image, transparent where there is no data
+    rgba = np.zeros(vals.shape + (4,), dtype="uint8")
+    fin = np.isfinite(vals)
     if kind == "class":
-        n = len(colors)
-        fig.add_trace(go.Heatmap(
-            z=z, x=xs, y=ys, colorscale=discrete_scale(colors), zmin=0.5,
-            zmax=n + 0.5, hoverongaps=False,
-            hovertemplate="class %{z:.0f}<extra></extra>",
-            colorbar=dict(tickvals=list(range(1, n + 1)), ticktext=labels,
-                          thickness=14, len=0.6, outlinewidth=0)))
+        lut = np.array([_rgb(c) for c in colors], dtype="uint8")
+        idx = np.clip(vals[fin].astype(int) - 1, 0, len(colors) - 1)
+        rgba[fin, :3] = lut[idx]
+        # lowest class lets more of the base map through (calm background)
+        rgba[fin, 3] = np.where(idx == 0, 130, 255)
+        opacity = 0.7
     else:
-        fig.add_trace(go.Heatmap(
-            z=np.round(z, 3), x=xs, y=ys, colorscale="Reds", zmin=0,
-            zmax=zmax or float(np.nanmax(z)), hoverongaps=False,
-            hovertemplate="index %{z:.3f}<extra></extra>",
-            colorbar=dict(thickness=14, len=0.6, outlinewidth=0,
-                          title=dict(text="index", side="right"))))
-    bx, by = OUTLINES[district]
-    fig.add_trace(go.Scatter(x=bx, y=by, mode="lines", line=dict(color=INK, width=1.2),
-                             hoverinfo="skip", showlegend=False))
+        zmax = zmax or float(np.nanmax(vals))
+        rgba[fin, :3] = INDEX_LUT[np.clip(vals[fin] / zmax * 255, 0, 255).astype(int)]
+        rgba[fin, 3] = 255
+        opacity = 0.75
+    buf = io.BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buf, format="PNG")
+    uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    # image corners in lon/lat (Web Mercator metres -> degrees)
+    x0, y0 = WEB_T.c + c0 * WEB_T.a, WEB_T.f + r0 * WEB_T.e
+    x1 = x0 + vals.shape[1] * step * WEB_T.a
+    y1 = y0 + vals.shape[0] * step * WEB_T.e
+    (lon0, lon1), (lat0, lat1) = merc_to_lonlat([x0, x1], [y0, y1])
+    corners = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1]]
+    # MapLibre: the world is 512 px wide at zoom 0
+    zoom = min(np.log2(2 * np.pi * EARTH_R * MAP_W / (512 * (x1 - x0))),
+               np.log2(2 * np.pi * EARTH_R * MAP_H / (512 * (y0 - y1)))) - 0.1
+    cx, cy = merc_to_lonlat((x0 + x1) / 2, (y0 + y1) / 2)
+
+    fig = go.Figure()
+    lon, lat = OUTLINES[district]
+    fig.add_trace(go.Scattermap(lon=lon, lat=lat, mode="lines", hoverinfo="skip",
+                                line=dict(color=INK, width=2), showlegend=False))
+    if kind == "class":                  # legend entries for the classes
+        for lab, colr in zip(labels, colors):
+            fig.add_trace(go.Scattermap(lon=[None], lat=[None], mode="markers", name=lab,
+                                        marker=dict(size=14, color=colr)))
+    else:                                # colour bar for the continuous index
+        fig.add_trace(go.Scattermap(
+            lon=[float(cx)] * 2, lat=[float(cy)] * 2, mode="markers", hoverinfo="skip",
+            showlegend=False,
+            marker=dict(size=0, color=[0, zmax], colorscale=INDEX_SCALE, cmin=0, cmax=zmax,
+                        showscale=True, colorbar=dict(thickness=14, len=0.6, outlinewidth=0,
+                                                      bgcolor="rgba(255,255,255,0.85)",
+                                                      tickfont=dict(color=INK2),
+                                                      title=dict(text="index", side="right")))))
     if district == ALL:
-        for name, pt in LABEL_PTS.items():
-            fig.add_annotation(x=pt.x, y=pt.y, text=f"<b>{name}</b>", showarrow=False,
-                               font=dict(size=12, color=INK, family=FONT),
-                               bgcolor="rgba(255,255,255,0.85)", borderpad=2,
-                               yshift=-14)
+        fig.add_trace(go.Scattermap(
+            lon=[p.x for p in LABEL_PTS.values()], lat=[p.y for p in LABEL_PTS.values()],
+            mode="text", text=list(LABEL_PTS), showlegend=False,
+            textfont=dict(size=15, color=INK), hoverinfo="skip"))
     if points is not None and len(points):
-        fig.add_trace(go.Scatter(
-            x=points.x, y=points.y, mode="markers", name="BIPAD incident this week",
-            marker=dict(size=12, color=BLUE, symbol="diamond",
-                        line=dict(color="white", width=2)),
+        fig.add_trace(go.Scattermap(
+            lon=points.lon, lat=points.lat, mode="markers", name="BIPAD incident this week",
+            marker=dict(size=13, color=BLUE, opacity=0.95),
             text=points.date.astype(str) + " · " + points.district + "<br>"
             + points.title.str[:60] + "<br>deaths: " + points.deaths.astype(str),
             hovertemplate="%{text}<extra></extra>"))
     base_layout(fig, height=720, title=title)
-    fig.update_xaxes(visible=False, showgrid=False)
-    fig.update_yaxes(visible=False, showgrid=False, scaleanchor="x", scaleratio=1)
-    fig.update_layout(legend=dict(y=0.0, yanchor="bottom", x=0.0))
+    fig.update_layout(
+        dragmode="pan",                  # maps only: drag moves the map (wheel zooms)
+        map=dict(style="open-street-map", center=dict(lon=float(cx), lat=float(cy)),
+                 zoom=float(zoom),
+                 layers=[dict(sourcetype="image", source=uri, coordinates=corners,
+                              opacity=opacity, below="traces")]),
+        legend=dict(y=0.02, yanchor="bottom", x=0.01, bgcolor="rgba(255,255,255,0.92)",
+                    bordercolor=GRID, borderwidth=1),
+        margin=dict(l=0, r=0, b=0, t=60))
     return fig
 
 
@@ -296,9 +384,6 @@ def fig_year_series(week, mark, district):
                                                                 if district == ALL else ""),
                              marker=dict(size=9, color=ORANGE, line=dict(color="white", width=1.5)),
                              hovertemplate="%{x|%d %b}: incident(s)<extra></extra>"), 2, 1)
-    fig.add_hline(y=P_CUT, line=dict(color=INK2, dash="dash", width=1), row=2, col=1,
-                  annotation_text=f"Elevated ≥ {P_CUT:.2f}", annotation_position="top left",
-                  annotation_font=dict(size=11, color=INK2))
     if mark:
         for r in (1, 2):
             fig.add_vline(x=pd.Timestamp(week), line=dict(color=INK, width=1), row=r, col=1)
@@ -341,11 +426,8 @@ def fig_lodo():
         x=NAMES, y=[LODO[n] for n in NAMES], marker_color=BLUE,
         text=[f"{LODO[n]:.2f}" for n in NAMES], textposition="outside",
         hovertemplate="test on %{x}: AUC %{y:.3f}<extra></extra>"))
-    fig.add_hline(y=0.5, line=dict(color=MUTED, dash="dot", width=1.5))
     base_layout(fig, height=520,
-                title="Transfer test: trained on 5 districts, tested on the 6th "
-                      f"<span style='font-size:13px;color:{INK2}'>· dotted = random "
-                      "(0.5)</span>")
+                title="Transfer test: trained on 5 districts, tested on the 6th")
     fig.update_yaxes(range=[0, 1.05], title="AUC on unseen district")
     return fig
 
@@ -356,27 +438,27 @@ def fig_test_period():
     thr = float(MET.loc["rain_core", "threshold"])
     fig = make_subplots(rows=3, cols=2, shared_xaxes=True, shared_yaxes=True,
                         vertical_spacing=0.09, horizontal_spacing=0.04,
-                        subplot_titles=[f"{n} (PR-AUC {MET.loc[f'rain_core | {n}', 'pr_auc']:.2f})"
-                                        for n in NAMES])
+                        subplot_titles=list(NAMES))
     for k, n in enumerate(NAMES):
         r, c = k // 2 + 1, k % 2 + 1
         d = te[te.district == n]
         inc = d[d.any_incident == 1]
         fig.add_trace(go.Scatter(x=d.week_start, y=d.score_eval, line=dict(color=BLUE, width=1.5),
-                                 name="Model score (trained 2011–2022)", showlegend=k == 0,
-                                 hovertemplate="%{x|%d %b %Y}: %{y:.2f}<extra></extra>"), r, c)
+                                 name="Danger score of the week", showlegend=k == 0,
+                                 hovertemplate="week of %{x|%d %b %Y}: danger score "
+                                               "%{y:.2f}<extra></extra>"), r, c)
         fig.add_trace(go.Scatter(x=inc.week_start, y=inc.score_eval, mode="markers",
-                                 name="Week with BIPAD incident", showlegend=k == 0,
+                                 name="A landslide was reported that week", showlegend=k == 0,
                                  marker=dict(size=7, color=ORANGE,
                                              line=dict(color="white", width=1)),
-                                 hovertemplate="%{x|%d %b %Y}: incident(s)<extra></extra>"), r, c)
-        fig.add_hline(y=thr, line=dict(color=INK2, dash="dash", width=1), row=r, col=c)
-    base_layout(fig, height=720,
-                title=f"Trigger model on unseen test years 2023–2026 "
-                      f"<span style='font-size:13px;color:{INK2}'>· blue = model score "
-                      f"(trained 2011–2022) · orange = week with BIPAD incident · "
-                      f"dashed = alert threshold {thr:.2f}</span>")
-    fig.update_layout(showlegend=False)
+                                 hovertemplate="week of %{x|%d %b %Y}: landslide "
+                                               "reported<extra></extra>"), r, c)
+    base_layout(fig, height=760,
+                title="Did the danger score go up when landslides happened?"
+                      "<br>2023–2026, years the model never saw while learning · "
+                      "blue line = danger score (0 calm, 1 very dangerous) · "
+                      "orange dot = landslide reported")
+    fig.update_layout(showlegend=False)          # explained in the subtitle and caption
     fig.update_yaxes(range=[0, 1])
     fig.update_annotations(font=dict(size=13, color=INK))
     return fig
@@ -385,19 +467,23 @@ def fig_test_period():
 def fig_variants():
     order = ["monsoon_only", "rain_core_no_district", "rain_core", "rain_core_year",
              "rain_all", "rain_all_year"]
-    names = ["Monsoon months only", "rain_core, no district", "rain_core (main)",
-             "rain_core + year", "All 9 rain features", "All 9 + year"]
+    names = ["Warn every<br>monsoon week", "Rain model,<br>no district", "Rain model<br>(USED)",
+             "Rain model<br>+ year trend", "9 rain<br>measures", "9 rain measures<br>+ year trend"]
     d = MET.loc[order]
     fig = go.Figure()
-    fig.add_trace(go.Bar(x=names, y=d.pr_auc, name="PR-AUC", marker_color=BLUE,
-                         text=d.pr_auc.round(2), textposition="outside"))
-    fig.add_trace(go.Bar(x=names, y=d.recall, name="Recall", marker_color=ORANGE,
-                         text=d.recall.round(2), textposition="outside"))
+    fig.add_trace(go.Bar(x=names, y=d.pr_auc, name="How well it picks out landslide weeks",
+                         marker_color=BLUE, text=d.pr_auc.round(2), textposition="outside",
+                         hovertemplate="%{x}: skill %{y:.2f}<extra></extra>"))
+    fig.add_trace(go.Bar(x=names, y=d.recall, name="Share of landslide weeks it warned about",
+                         marker_color=ORANGE, text=[f"{v:.0%}" for v in d.recall],
+                         textposition="outside",
+                         hovertemplate="%{x}: warned %{y:.0%} of landslide weeks<extra></extra>"))
     prev = float(d.test_prevalence.iloc[0])
     fig.add_trace(go.Scatter(x=[names[0], names[-1]], y=[prev, prev], mode="lines",
-                             name=f"Random guess PR-AUC ({prev:.2f})",
+                             name=f"Skill of pure guessing ({prev:.2f})",
                              line=dict(color=INK2, dash="dot", width=1.5), hoverinfo="skip"))
-    base_layout(fig, height=480, title="Model comparison on test years (all districts)")
+    base_layout(fig, height=500, title="Which warning method works best?"
+                                       "<br>tested on 2023–2026 · higher is better")
     fig.update_layout(barmode="group", bargap=0.3)
     fig.update_yaxes(range=[0, 1.05])
     return fig
@@ -409,28 +495,33 @@ def fig_district_trigger():
     prev = [MET.loc[f"rain_core | {n}", "incident_weeks"]
             / MET.loc[f"rain_core | {n}", "test_weeks"] for n in NAMES]
     fig = go.Figure()
-    for vals, name, colr in [(pooled, "Pooled model (all 6 districts)", BLUE),
-                             (left, "Trained without this district", ORANGE),
-                             (prev, "Random guess", MUTED)]:
+    for vals, name, colr in [(pooled, "Our model", BLUE),
+                             (left, "Model that never saw this district", ORANGE),
+                             (prev, "Pure guessing", MUTED)]:
         fig.add_trace(go.Bar(x=NAMES, y=vals, name=name, marker_color=colr,
-                             hovertemplate="%{x}: PR-AUC %{y:.2f}<extra></extra>"))
-    base_layout(fig, height=480, title="Trigger PR-AUC per district, test 2023–2026")
+                             hovertemplate="%{x}: skill %{y:.2f}<extra></extra>"))
+    base_layout(fig, height=480, title="How good is the warning in each district?"
+                                       "<br>skill at picking out landslide weeks, "
+                                       "2023–2026 · higher is better")
     fig.update_layout(barmode="group", bargap=0.25)
     fig.update_yaxes(range=[0, 1])
     return fig
 
 
 def fig_odds():
-    names = {"rain_total_mm": "Weekly rain total", "rain_max_3d_mm": "Wettest 3 days",
-             "rain_prior_30d_mm": "Rain in previous 30 days"}
-    d = COEF[COEF.feature.isin(names)].assign(name=lambda x: x.feature.map(names))
+    names = {"rain_total_mm": "Rain this week", "rain_max_3d_mm": "Heaviest 3 days of rain",
+             "rain_prior_30d_mm": "Rain in the month before<br>(how wet the ground is)"}
+    d = (COEF[COEF.feature.isin(names)].assign(name=lambda x: x.feature.map(names))
+         .sort_values("odds_ratio_per_sd"))
     fig = go.Figure(go.Bar(x=d.odds_ratio_per_sd, y=d.name, orientation="h", marker_color=BLUE,
                            text=["×%.1f" % v for v in d.odds_ratio_per_sd], textposition="outside",
-                           hovertemplate="%{y}: odds ×%{x:.2f} per SD<extra></extra>"))
-    fig.add_vline(x=1, line=dict(color=INK2, width=1))
-    base_layout(fig, height=360, title="Change in odds of an incident week per SD more rain")
+                           hovertemplate="%{y}: odds ×%{x:.2f} when it is clearly "
+                                         "wetter than usual<extra></extra>"))
+    base_layout(fig, height=380, title="Which rain matters most?"
+                                       "<br>how much the odds of a landslide week go up "
+                                       "when this rain is clearly higher than usual")
     fig.update_xaxes(range=[0, max(3.2, d.odds_ratio_per_sd.max() * 1.25)],
-                     title="odds ratio (1 = no effect)")
+                     title="times higher odds (×1 = no change)")
     return fig
 
 
@@ -528,9 +619,6 @@ def fig_week_districts(rows, district, observed):
         marker=dict(color=[ORANGE if e else BLUE for e in elev], opacity=opac),
         text=text, textposition="outside", cliponaxis=False, showlegend=False,
         hovertemplate="%{y}: p = %{x:.3f}<extra></extra>"))
-    fig.add_vline(x=P_CUT, line=dict(color=INK2, dash="dash", width=1.5),
-                  annotation_text=f"Elevated ≥ {P_CUT:.2f}", annotation_position="top",
-                  annotation_font=dict(size=12, color=INK2))
     base_layout(fig, height=440,
                 title="Trigger probability per district "
                       f"<span style='font-size:13px;color:{INK2}'>· orange = Elevated, "
@@ -626,7 +714,6 @@ def fig_freq_ratio(district):
             customdata=np.stack([d.n1, d.n0], axis=1),
             hovertemplate="%{y}: ×%{x:.2f}<br>%{customdata[0]} landslides, "
                           "%{customdata[1]} random cells<extra></extra>"), 1, k + 1)
-        fig.add_vline(x=1, line=dict(color=INK2, width=1.5, dash="dot"), row=1, col=k + 1)
         fig.update_xaxes(range=[0, max(2.0, d.fr.max() * 1.3)], row=1, col=k + 1)
     where = "all 6 districts" if district == ALL else district
     base_layout(fig, height=480,
@@ -685,15 +772,12 @@ def fig_lift(district):
         text=[f"{m:.0%} ({s}/{c})" for m, s, c in zip(r["mean"], r["sum"], r["count"])],
         textposition="outside", cliponaxis=False, showlegend=False,
         hovertemplate="%{x}: %{y:.0%} of weeks had an incident<extra></extra>"))
-    fig.add_hline(y=prev, line=dict(color=INK2, dash="dot", width=1.5),
-                  annotation_text=f"all test weeks {prev:.0%}", annotation_position="top left",
-                  annotation_font=dict(size=12, color=INK2))
     where = "all 6 districts" if district == ALL else district
     base_layout(fig, height=480,
-                title=f"Unseen years 2023–26: weeks with an incident, by model score"
-                      f"<br><span style='font-size:13px;color:{INK2}'>{where} · model "
-                      "trained on 2011–2022 only</span>")
-    fig.update_xaxes(title="test weeks ranked by model score (5 equal groups)")
+                title=f"Do high-danger weeks really have more landslides?"
+                      f"<br><span style='font-size:13px;color:{INK2}'>{where} · 2023–2026 "
+                      "· % of weeks with a reported landslide</span>")
+    fig.update_xaxes(title="weeks sorted by danger score, split into 5 equal groups")
     fig.update_yaxes(tickformat=".0%", range=[0, max(r["mean"].max() * 1.2, 0.1)])
     return fig
 
@@ -708,7 +792,7 @@ def fig_rain_matrix(district):
     n = g["count"].unstack().reindex(index=PRIOR_LBL, columns=RAIN_LBL).fillna(0).astype(int)
     z = rate.where(n >= 10)
     fig = go.Figure(go.Heatmap(
-        z=z.values, x=RAIN_LBL, y=PRIOR_LBL, colorscale=RAMP_SCALE, zmin=0, zmax=0.8,
+        z=z.values, x=RAIN_LBL, y=PRIOR_LBL, colorscale=INDEX_SCALE, zmin=0, zmax=0.8,
         xgap=2, ygap=2, hoverongaps=False, customdata=n.values,
         hovertemplate="week %{x} mm, previous 30 d %{y} mm<br>"
                       "%{z:.0%} of %{customdata} weeks had an incident<extra></extra>",
@@ -785,7 +869,7 @@ def fig_impact(district):
     y = d.groupby("year")[["deaths", "missing", "injured"]].sum()
     fig = go.Figure()
     for col_, name, colr in [("deaths", "Deaths", RAMP[4]), ("missing", "Missing", RAMP[2]),
-                             ("injured", "Injured", RAMP[1])]:
+                             ("injured", "Injured", RAMP[0])]:
         fig.add_trace(go.Bar(x=y.index, y=y[col_], name=f"{name} ({int(y[col_].sum()):,})",
                              marker=dict(color=colr, line=dict(color="white", width=1)),
                              hovertemplate=name + ", %{x}: %{y}<extra></extra>"))
@@ -804,24 +888,361 @@ def fig_impact(district):
     return fig
 
 
+# ---- insight charts (2026-12-10) ---------------------------------------------
+# Daily district rain from IMERG (gee_round2 export, Dec 2010 - Nov 2026): used
+# only for the day-by-day "rain before a landslide" chart (CHIRPS is stored
+# per point, not per district-day).
+def _load_imerg_daily():
+    files = sorted(config.GEE_ROUND2.glob("imerg_daily_*.csv"))
+    if not files:
+        return None
+    d = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    d = d[d.n_images >= 48]                              # complete days only
+    d["date"] = pd.to_datetime(d.date)
+    return d.pivot_table(index="date", columns="district", values="imerg_mm")
+
+
+IMERG_DAY = _load_imerg_daily()
+# one "event" = a district-day with >= 1 BIPAD incident (Nepal date)
+EVENTS = (pd.DataFrame({"district": _b.district, "date": _local.dt.normalize()})
+          .drop_duplicates().reset_index(drop=True))
+OFFSETS = np.arange(-30, 4)
+
+
+def _buildup(district):
+    """Mean daily rain on days -30..+3 around each event, and the normal rain
+    for those calendar days (same district, all years, 15-day smoothed)."""
+    ev = EVENTS if district == ALL else EVENTS[EVENTS.district == district]
+    ev = ev[(ev.date >= IMERG_DAY.index.min() + pd.Timedelta(days=31))
+            & (ev.date <= IMERG_DAY.index.max() - pd.Timedelta(days=3))]
+    clim = (IMERG_DAY.groupby(IMERG_DAY.index.dayofyear).mean()
+            .rolling(15, center=True, min_periods=1).mean())
+    obs, nor = [], []
+    for o in OFFSETS:
+        days = ev.date + pd.Timedelta(days=int(o))
+        obs.append(np.nanmean([IMERG_DAY.at[x, dd] if x in IMERG_DAY.index else np.nan
+                               for x, dd in zip(days, ev.district)]))
+        nor.append(np.nanmean([clim.at[min(x.dayofyear, 365), dd]
+                               for x, dd in zip(days, ev.district)]))
+    return np.array(obs), np.array(nor), len(ev)
+
+
+@functools.lru_cache(maxsize=None)        # data are fixed: compute once per district
+def fig_buildup(district):
+    where = "all 6 districts" if district == ALL else district
+    if IMERG_DAY is None:
+        return base_layout(go.Figure(), title="Daily IMERG rain not found")
+    obs, nor, n = _buildup(district)
+    k0 = int(np.where(OFFSETS == 0)[0][0])
+    burst = obs[k0 - 2:k0 + 1].sum() / max(nor[k0 - 2:k0 + 1].sum(), 1e-9)
+    month = obs[:k0 - 7].sum() / max(nor[:k0 - 7].sum(), 1e-9)
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=OFFSETS, y=obs, name="rain around landslide days",
+                         marker_color=[ORANGE if -2 <= o <= 0 else AXIS for o in OFFSETS],
+                         hovertemplate="day %{x}: %{y:.1f} mm<extra></extra>"))
+    fig.add_trace(go.Scatter(x=OFFSETS, y=nor, name="normal rain for those dates",
+                             mode="lines", line=dict(color=INK, width=2, dash="dot"),
+                             hovertemplate="day %{x}: normal %{y:.1f} mm<extra></extra>"))
+    base_layout(fig, height=480,
+                title=f"Rain in the days before a landslide<br>{where} · {n} landslide days "
+                      f"(BIPAD), IMERG daily rain · last 3 days ×{burst:.1f} normal, "
+                      f"days −30…−8 ×{month:.1f}")
+    fig.update_xaxes(title="days before (−) / after (+) the landslide day (0)", dtick=5)
+    fig.update_yaxes(title="mean rain per day (mm)")
+    return fig
+
+
+@functools.lru_cache(maxsize=None)
+def fig_wet_ground(district):
+    """Model curve: chance of a reported landslide vs this week's rain, for
+    dry / typical / very wet previous 30 days (monsoon weeks' 25/50/90th pct)."""
+    names = NAMES if district == ALL else [district]
+    mon = WEEKLY[WEEKLY.month.between(*config.MONSOON_MONTHS) & WEEKLY.district.isin(names)]
+    ratio = float((mon.rain_max_3d_mm / mon.rain_total_mm)[mon.rain_total_mm >= 20].median())
+    levels = mon.rain_prior_30d_mm.quantile([0.25, 0.5, 0.9]).to_numpy()
+    xs = np.arange(0, 251, 5)
+    fig = go.Figure()
+    curves = []
+    for lv, lab, colr in zip(levels, ["drier", "typical", "very wet"], [BLUE, AQUA, ORANGE]):
+        p = np.array([np.mean([scenario_p(x, x * ratio, lv, n) for n in names]) for x in xs])
+        curves.append(p)
+        fig.add_trace(go.Scatter(x=xs, y=p, mode="lines", line=dict(color=colr, width=3),
+                                 name=f"previous 30 days {lab} ({lv:.0f} mm)",
+                                 hovertemplate=f"{lab}: %{{x}} mm this week → p %{{y:.0%}}<extra></extra>"))
+    i100 = int(np.where(xs == 100)[0][0])
+    where = "all 6 districts (mean)" if district == ALL else district
+    base_layout(fig, height=480,
+                title=f"Same storm, wetter ground, higher danger<br>{where} · model · "
+                      f"100 mm in a week: {curves[0][i100]:.0%} after a drier month, "
+                      f"{curves[2][i100]:.0%} after a very wet one")
+    fig.update_xaxes(title="rain this week (mm)")
+    fig.update_yaxes(title="chance of a reported landslide that week", tickformat=".0%",
+                     range=[0, 1])
+    return fig
+
+
+def fig_tradeoff(district):
+    """Out-of-sample: how many landslide weeks are caught for a given number of
+    warning weeks per year (test 2023-26), vs warning every monsoon week."""
+    te = pred_for(district)
+    te = te[te.split == "test"]
+    n_d = te.district.nunique()
+    yrs = te.week_start.nunique() / 52.18
+    y = te.any_incident.to_numpy() == 1
+    s = te.score_eval.to_numpy()
+    thr = np.unique(np.quantile(s, np.linspace(0, 0.995, 200)))[::-1]
+    per_yr = [(s >= t).sum() / n_d / yrs for t in thr]
+    caught = [(y & (s >= t)).sum() / max(y.sum(), 1) for t in thr]
+    mon = te.month.between(*config.MONSOON_MONTHS).to_numpy()
+    m_x, m_y = mon.sum() / n_d / yrs, (y & mon).sum() / max(y.sum(), 1)
+    t_main = float(MET.loc["rain_core", "threshold"])
+    a_x, a_y = (s >= t_main).sum() / n_d / yrs, (y & (s >= t_main)).sum() / max(y.sum(), 1)
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=per_yr, y=caught, mode="lines", line=dict(color=BLUE, width=3),
+                             name="rain model, at different alarm levels",
+                             hovertemplate="%{x:.1f} warning weeks/yr → %{y:.0%} caught<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[a_x], y=[a_y], mode="markers+text", name="our chosen alarm level",
+                             marker=dict(size=14, color=BLUE, line=dict(color="white", width=2)),
+                             text=[f"{a_x:.0f} warnings/yr → {a_y:.0%} caught"], textposition="middle right",
+                             hovertemplate="model threshold: %{x:.1f} weeks/yr, %{y:.0%} caught<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[m_x], y=[m_y], mode="markers+text", name="warn every Jun–Sep week",
+                             marker=dict(size=14, color=ORANGE, symbol="diamond",
+                                         line=dict(color="white", width=2)),
+                             text=[f"{m_x:.0f} warnings/yr → {m_y:.0%} caught"], textposition="bottom right",
+                             hovertemplate="season rule: %{x:.1f} weeks/yr, %{y:.0%} caught<extra></extra>"))
+    where = "all 6 districts" if district == ALL else district
+    base_layout(fig, height=480,
+                title=f"More warnings catch more landslides, but cost more false alarms"
+                      f"<br>{where} · 2023–2026 · per district per year")
+    fig.update_xaxes(title="warning weeks per district per year", range=[0, max(per_yr) * 1.02])
+    fig.update_yaxes(title="share of landslide weeks warned", tickformat=".0%", range=[0, 1.05])
+    return fig
+
+
+SLOPE_BINS, SLOPE_LBL = [0, 10, 20, 30, 40, 50, 90], ["0–10°", "10–20°", "20–30°", "30–40°",
+                                                     "40–50°", "≥50°"]
+ELEV_BINS = [0, 1000, 2000, 3000, 4000, 5000, 9000]
+ELEV_LBL = ["<1,000 m", "1–2,000 m", "2–3,000 m", "3–4,000 m", "4–5,000 m", "≥5,000 m"]
+
+
+def fig_terrain_fr(district):
+    """Frequency ratio by slope and elevation band: share of landslides / share
+    of random cells (random cells stand for the area)."""
+    s = samples_for(district)
+    fig = make_subplots(rows=1, cols=2, horizontal_spacing=0.1,
+                        subplot_titles=["Slope", "Elevation"])
+    for k, (f, bins, lbl) in enumerate([("slope", SLOPE_BINS, SLOPE_LBL),
+                                        ("elevation", ELEV_BINS, ELEV_LBL)]):
+        band = pd.cut(s[f], bins, right=False, labels=lbl)
+        t = pd.crosstab(band, s.label).reindex(lbl, fill_value=0)
+        share = t / t.sum()
+        fr = (share[1] / share[0]).where(t[0] >= 30)
+        fig.add_trace(go.Bar(
+            x=lbl, y=fr, showlegend=False,
+            marker_color=[ORANGE if v > 1 else BLUE for v in fr.fillna(0)],
+            text=[f"×{v:.1f}" if pd.notna(v) else "few cells" for v in fr],
+            textposition="outside", cliponaxis=False,
+            customdata=np.stack([t[1], t[0]], axis=1),
+            hovertemplate="%{x}: ×%{y:.2f}<br>%{customdata[0]} landslides, "
+                          "%{customdata[1]} random cells<extra></extra>"), 1, k + 1)
+    where = "all 6 districts" if district == ALL else district
+    base_layout(fig, height=480,
+                title=f"Which slopes and heights fail most<br>{where} · ×1 = as often as "
+                      "the area share · orange = more landslides than expected")
+    fig.update_yaxes(title_text="frequency ratio", row=1, col=1)
+    fig.update_annotations(font=dict(size=14, color=INK))
+    return fig
+
+
+# deadliest incidents (BIPAD) and whether that district-week was rated Elevated
+_dead = pd.DataFrame({"district": _b.district, "date": _local,
+                      "week_start": BIPAD.week_start, "title": _b.title.astype(str),
+                      "toll": _b.deaths.fillna(0) + _b.missing.fillna(0),
+                      "deaths": _b.deaths.fillna(0).astype(int),
+                      "missing": _b.missing.fillna(0).astype(int)})
+_dead = _dead.merge(PRED[["district", "week_start", "p_adjusted", "rain_total_mm"]],
+                    on=["district", "week_start"], how="left")
+
+
+def fig_deadliest(district):
+    d = _dead if district == ALL else _dead[_dead.district == district]
+    d = d[d.toll > 0].sort_values(["toll", "date"], ascending=[False, True]).head(10)
+    d = d.iloc[::-1]
+    elev = d.p_adjusted >= P_CUT
+    lab = [f"{r.date:%d %b %Y} · {r.district}" for r in d.itertuples()]
+    fig = go.Figure(go.Bar(
+        x=d.toll, y=lab, orientation="h",
+        marker_color=[ORANGE if e else BLUE for e in elev],
+        text=[f"{int(t)}  ·  p {p:.2f}" if pd.notna(p) else f"{int(t)}"
+              for t, p in zip(d.toll, d.p_adjusted)],
+        textposition="outside", cliponaxis=False,
+        customdata=np.stack([d.title.str[:70], d.deaths, d.missing,
+                             d.rain_total_mm.fillna(np.nan)], axis=1),
+        hovertemplate="%{y}<br>%{customdata[0]}<br>deaths %{customdata[1]}, missing "
+                      "%{customdata[2]}<br>rain that week %{customdata[3]:.0f} mm"
+                      "<extra></extra>"))
+    where = "all 6 districts" if district == ALL else district
+    n_e = int(elev.sum())
+    base_layout(fig, height=480,
+                title=f"Deadliest landslides and the forecast that week<br>{where} · deaths + "
+                      f"missing · orange = trigger Elevated ({n_e} of {len(d)}) · blue = Low · "
+                      "model fitted on all years")
+    fig.update_xaxes(title="people dead or missing", range=[0, d.toll.max() * 1.35 if len(d) else 1])
+    fig.update_layout(margin=dict(l=10))
+    return fig
+
+
+# ======================================================== live data =========
+LIVE = config.ROOT / "data" / "live"     # written daily by live_update.py
+_live_cache = {}
+
+
+def load_live():
+    """Latest outputs of live_update.py, re-read when latest_status.csv
+    changes (the 6 AM task rewrites it); None if the live update never ran."""
+    status_file = LIVE / "latest_status.csv"
+    if not status_file.exists():
+        return None
+    stamp = status_file.stat().st_mtime
+    if _live_cache.get("stamp") == stamp:
+        return _live_cache["data"]
+    st = pd.read_csv(status_file)
+    if "window_end" not in st.columns:       # status from before the rolling nowcast
+        return None
+    has_outlook = "p_outlook" in st.columns and st.p_outlook.notna().all()
+    d = {"status": st.set_index("district"), "has_outlook": has_outlook,
+         "now_start": pd.Timestamp(st.window_start.iloc[0]),
+         "now_end": pd.Timestamp(st.window_end.iloc[0]),
+         "pred": pd.read_csv(LIVE / "trigger_predictions_live.csv", parse_dates=["week_start"]),
+         "rolling": pd.read_csv(LIVE / "rolling_7d_live.csv", parse_dates=["window_end"]),
+         "weekly": pd.read_csv(LIVE / "trigger_weekly_imerg_live.csv", parse_dates=["week_start"]),
+         "imerg": pd.read_csv(LIVE / "imerg_daily_live.csv", parse_dates=["date"]),
+         "smap": pd.read_csv(LIVE / "smap_daily_live.csv", parse_dates=["date"]),
+         "bipad": pd.read_csv(LIVE / "bipad_incidents_live.csv", usecols=["incident_on"]),
+         "grid_now": _live_grid(LIVE / "risk_class_now_live.tif"),
+         "grid_outlook": _live_grid(LIVE / "risk_class_outlook_live.tif") if has_outlook else None}
+    if has_outlook:
+        d["out_start"] = pd.Timestamp(st.outlook_start.iloc[0])
+        d["out_end"] = pd.Timestamp(st.outlook_end.iloc[0])
+    _live_cache.update(stamp=stamp, data=d)
+    return d
+
+
+def _live_grid(cls_file):
+    """Live risk-class GeoTIFF on the display grid (None if missing)."""
+    if not cls_file.exists():
+        return None
+    with rasterio.open(cls_file) as src:
+        a = src.read(1)
+    g = a[_c::DISPLAY_FACTOR, _c::DISPLAY_FACTOR][:SUS.shape[0], :SUS.shape[1]]
+    return np.where((g == 0) | (CODES == 0), np.nan, g).astype("float32")
+
+
+def fig_live_districts(lv, district):
+    st = lv["status"]
+    cut = float(st.trigger_cutoff.iloc[0])
+    names = NAMES if district == ALL else [district]
+    series = [("p_live", "trigger_level", "last 7 days", 1.0, None)]
+    if lv["has_outlook"]:
+        series.append(("p_outlook", "outlook_level", "next 7 days (GFS outlook)", 0.55, "/"))
+    fig = go.Figure()
+    for col_p, col_lvl, label, opacity, pattern in series:
+        fig.add_trace(go.Bar(
+            x=names, y=st.loc[names, col_p], name=label, opacity=opacity,
+            marker_color=[ORANGE if st.loc[n, col_lvl] == "Elevated" else BLUE for n in names],
+            marker_pattern_shape=pattern,
+            text=[f"{st.loc[n, col_p]:.3f}" for n in names], textposition="outside",
+            hovertemplate="%{x}, " + label + ": p = %{y:.3f}<extra></extra>"))
+    top = max(cut, st.p_live.max(), st.p_outlook.max() if lv["has_outlook"] else 0)
+    base_layout(fig, title="Trigger probability per district<br>solid = last 7 days, "
+                           "hatched = next 7 days; orange = Elevated, blue = Low")
+    fig.update_layout(barmode="group", showlegend=False)
+    fig.update_yaxes(title="probability", range=[0, top * 1.3])
+    return fig
+
+
+def fig_live_weeks(lv, district):
+    """Weekly rain (bars, last 26 weeks) and live trigger probability (line)."""
+    names = NAMES if district == ALL else [district]
+    wk = lv["weekly"][lv["weekly"].district.isin(names)]
+    wk = wk[wk.week_start >= wk.week_start.max() - pd.Timedelta(weeks=25)]
+    rain = wk.groupby("week_start").rain_total_mm.mean()
+    # daily line: p of the 7 days ending on that day (highest shown district)
+    pr = lv["rolling"][lv["rolling"].district.isin(names)].groupby("window_end").p_live.max()
+    cut = float(lv["status"].trigger_cutoff.iloc[0])
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    # bar centred on its Monday-Sunday week
+    fig.add_trace(go.Bar(x=rain.index + pd.Timedelta(days=3), y=rain.values, width=6 * 86400000,
+                         name="rain per week (mm)", marker_color=AQUA,
+                         customdata=[f"{w:%d %b}" for w in rain.index],
+                         hovertemplate="week of %{customdata}: %{y:.0f} mm<extra></extra>"),
+                  secondary_y=False)
+    fig.add_trace(go.Scatter(x=pr.index, y=pr.values, name="trigger probability, last 7 days",
+                             mode="lines", line=dict(color=ORANGE, width=3),
+                             hovertemplate="7 days to %{x|%d %b}: p = %{y:.3f}<extra></extra>"),
+                  secondary_y=True)
+    top = pr.max() if len(pr) else 0
+    if lv["has_outlook"] and len(pr):
+        po = lv["status"].loc[names, "p_outlook"].max()
+        top = max(top, po)
+        fig.add_trace(go.Scatter(
+            x=[pr.index[-1], lv["out_end"]], y=[pr.iloc[-1], po],
+            name="GFS outlook, next 7 days", mode="lines+markers",
+            line=dict(color=ORANGE, width=2, dash="dash"),
+            marker=dict(size=[0, 11], symbol="diamond"),
+            hovertemplate="7 days to %{x|%d %b} (forecast): p = %{y:.3f}<extra></extra>"),
+            secondary_y=True)
+    where = "mean of 6 districts (line: highest district)" if district == ALL else district
+    base_layout(fig, title=f"Last 26 weeks: rain and trigger probability<br>IMERG satellite "
+                           f"rain, {where}; dashed = GFS outlook")
+    fig.update_yaxes(title="mm per week", secondary_y=False)
+    fig.update_yaxes(title="probability", range=[0, max(cut * 2, top * 1.2)],
+                     secondary_y=True, showgrid=False, tickformat=".2f", nticks=6)
+    return fig
+
+
+def fig_live_soil(lv, district):
+    names = NAMES if district == ALL else [district]
+    sm = lv["smap"][lv["smap"].district.isin(names)]
+    fig = go.Figure()
+    for n in names:
+        s = sm[sm.district == n]
+        fig.add_trace(go.Scatter(x=s.date, y=s.sm_rootzone, name=n, mode="lines",
+                                 line=dict(color=DIST_COLOR[n], width=2),
+                                 hovertemplate=n + " %{x|%d %b}: %{y:.3f} m³/m³<extra></extra>"))
+    base_layout(fig, title="Soil moisture this year (SMAP satellite, root zone 0–100 cm)"
+                           "<br>shown for information; tested, it did not improve the forecast")
+    fig.update_yaxes(title="m³ water per m³ soil")
+    return fig
+
+
 # ============================================================ layout ========
 def card(children, style=None):
-    s = {"background": CARD, "borderRadius": "10px", "padding": "16px",
-         "boxShadow": "0 1px 3px rgba(0,0,0,0.08)", "marginBottom": "16px"}
+    s = {"background": CARD, "borderRadius": "14px", "padding": "18px",
+         "border": f"1px solid {GRID}", "boxShadow": SHADOW, "marginBottom": "18px"}
     s.update(style or {})
     return html.Div(children, style=s)
 
 
-def kpi(value, label, sub=None, style=None):
-    s = {"background": CARD, "borderRadius": "10px", "padding": "14px 16px",
-         "boxShadow": "0 1px 3px rgba(0,0,0,0.08)", "flex": "1 1 150px"}
-    s.update(style or {})
+def kpi(value, label, sub=None, style=None, accent=None):
+    """Stat tile. accent = colour of the top stripe (a status colour passed via
+    style['color'] also tints the value, as before)."""
+    st = dict(style or {})
+    value_color = st.pop("color", INK)
+    st.pop("borderLeft", None)           # old side stripe -> top stripe + tint
+    stripe = accent or (value_color if value_color != INK else BLUE)
+    bg = f"linear-gradient(180deg, {value_color}14 0%, {CARD} 70%)" if value_color != INK else CARD
+    s = {"background": bg, "borderRadius": "14px", "padding": "16px 18px",
+         "border": f"1px solid {GRID}", "borderTop": f"4px solid {stripe}",
+         "boxShadow": SHADOW, "flex": "1 1 150px"}
+    s.update(st)
     return html.Div([
-        html.Div(value, style={"fontSize": "30px", "fontWeight": 700,
-                               "color": (style or {}).get("color", INK)}),
-        html.Div(label, style={"fontSize": "14px", "color": INK2}),
-        html.Div(sub or "", style={"fontSize": "12px", "color": MUTED, "marginTop": "2px"}),
-    ], style={k: v for k, v in s.items() if k != "color"})
+        html.Div(label, style={"fontSize": "13px", "color": INK2, "fontWeight": 600,
+                               "textTransform": "uppercase", "letterSpacing": "0.04em"}),
+        html.Div(value, style={"fontSize": "32px", "fontWeight": 700, "color": value_color,
+                               "lineHeight": "1.25", "margin": "4px 0 2px"}),
+        html.Div(sub or "", style={"fontSize": "12px", "color": MUTED}),
+    ], style=s)
 
 
 def row(*children, gap="16px"):
@@ -833,8 +1254,12 @@ def col(children, flex="1 1 420px"):
     return html.Div(children, style={"flex": flex, "minWidth": "0"})
 
 
-def graph(fig_or_id, **kw):
-    cfg = {"displaylogo": False, "toImageButtonOptions": {"scale": 2}}
+def graph(fig_or_id, zoom=False, **kw):
+    # no toolbar (camera/zoom/pan/reset icons), no scroll- or double-click zoom;
+    # hover tooltips still work. zoom=True (the OSM maps): mouse-wheel zoom,
+    # drag to pan, double-click to go back to the start view.
+    cfg = {"displayModeBar": False, "scrollZoom": zoom, "doubleClick": "reset" if zoom else False,
+           "showTips": False}
     if isinstance(fig_or_id, str):
         return dcc.Graph(id=fig_or_id, config=cfg, **kw)
     return dcc.Graph(figure=fig_or_id, config=cfg, **kw)
@@ -852,30 +1277,26 @@ DISTRICT_OPTIONS = ([{"label": "All 6 districts", "value": ALL}]
 label_style = {"fontSize": "13px", "color": INK2, "fontWeight": 600, "marginBottom": "4px"}
 
 header = html.Div([
-    row(
+    html.Div(row(
         html.Div([
-            html.Div("PahiroWatch", style={"fontSize": "28px", "fontWeight": 700, "color": INK}),
-            html.Div(f"Landslide risk forecasting for {config.STUDY_AREA_NAME}, Nepal — "
-                     "where (30 m susceptibility) × when (weekly rainfall trigger)",
-                     style={"fontSize": "15px", "color": INK2}),
-        ], style={"flex": "3 1 500px"}),
+            html.Div("PahiroWatch", style={"fontSize": "44px", "fontWeight": 800,
+                                           "color": "white", "lineHeight": "1.2"}),
+        ], style={"flex": "3 1 500px", "alignSelf": "center"}),
         html.Div([
-            html.Div("District", style=label_style),
+            html.Div("District", style={**label_style, "color": "#d3e3ef"}),
             dcc.Dropdown(id="district", options=DISTRICT_OPTIONS, value=ALL,
-                         clearable=False, searchable=False),
+                         clearable=False, searchable=False, style={"color": INK}),
         ], style={"flex": "1 1 220px", "alignSelf": "center"}),
-    ),
-    html.Div(style={"height": "14px"}),
+    ), style={"background": HEADER_BG, "borderRadius": "16px", "padding": "22px 26px",
+              "boxShadow": "0 6px 20px rgba(15,42,68,0.25)"}),
+    html.Div(style={"height": "16px"}),
     row(
-        kpi(f"{SP_AUC:.3f}", "Susceptibility AUC", f"spatial cross-validation (± {SP_SD:.3f})"),
-        kpi(f"{LODO_AUC:.2f}", "AUC on an unseen district",
-            f"trained on 5, tested on the 6th (± {LODO_SD:.2f})"),
+        kpi(f"{SP_AUC:.3f}", "Susceptibility AUC", accent=BLUE),
+        kpi(f"{LODO_AUC:.2f}", "AUC on an unseen district", accent=AQUA),
         kpi(f"{MET.loc['rain_core', 'pr_auc']:.2f}", "Trigger PR-AUC, test 2023–26",
-            f"season-only {MET.loc['monsoon_only', 'pr_auc']:.2f} · "
-            f"random {MET.loc['rain_core', 'test_prevalence']:.2f}"),
+            accent=VIOLET),
         kpi(f"{TOP3_ALL.buildings.sum():,.0f}", "buildings in top 30 % susceptible area",
-            f"{TOP3_ALL.schools.sum():,} schools · "
-            f"{TOP3_ALL.health_facilities.sum()} clinics/hospitals"),
+            accent=RAMP[2]),
     ),
 ], style={"marginBottom": "8px"})
 
@@ -883,8 +1304,9 @@ def chart_card(graph_id, caption):
     """A chart plus a one-line plain-language note on what it shows."""
     return card([graph(graph_id),
                  html.Div(caption, style={"fontSize": "14px", "color": INK2,
-                                          "borderTop": f"1px solid {GRID}",
-                                          "paddingTop": "10px", "marginTop": "4px"})])
+                                          "background": TINT, "borderLeft": f"3px solid {AQUA}",
+                                          "borderRadius": "6px", "padding": "10px 12px",
+                                          "marginTop": "6px"})])
 
 
 OVERVIEW = [
@@ -892,22 +1314,19 @@ OVERVIEW = [
                   "July, and so do reported incidents."),
     ("ov-rain", "Why rain matters: the wetter the week and the month before it, the more "
                 "often a landslide is reported. Read left to right and bottom to top."),
-    ("ov-lift", "Does the forecast work? On years the model never saw, its highest-scored "
-                "weeks had far more incidents than its lowest-scored weeks."),
-    ("ov-freq", "Where: landslides are over-represented on grassland (often terraced "
-                "slopes) and on some rock types; snow, ice and cropland have fewer."),
     ("ov-yearly", "Reporting: BIPAD records many more incidents in recent years. The "
                   "forecast fixes reporting at the 2025 level so years are comparable."),
     ("ov-impact", "Impact: deaths, missing and injured people reported with these "
                   "incidents, per year."),
+    ("ov-buildup", "Trigger: the month before a landslide is about normal for the season; "
+                   "the danger comes from a burst of heavy rain in the last 2–3 days "
+                   "(orange)."),
+    ("ov-wet", "How much rain is dangerous? The chance rises steeply with this week's rain, "
+               "and a wetter month before adds about a quarter on top (soil already full "
+               "of water)."),
 ]
 
 tab_overview = html.Div([
-    card(dcc.Markdown(
-        "**Overview: six key charts.** Every chart follows the **District** selector at "
-        "the top right. Hover over bars or cells for exact numbers. The other tabs have "
-        "the maps and more detail; scroll down in each tab to see all charts.",
-        style={"fontSize": "15px", "color": INK2})),
     *[row(*[col(chart_card(gid, cap)) for gid, cap in OVERVIEW[k:k + 2]])
       for k in range(0, len(OVERVIEW), 2)],
 ])
@@ -954,7 +1373,7 @@ tab_forecast = html.Div([
         col(html.Div(id="week-kpis"), flex="2 1 520px"),
     ),
     row(
-        col(card(dcc.Loading(graph("risk-map"), type="circle", color=BLUE)),
+        col(card(dcc.Loading(graph("risk-map", zoom=True), type="circle", color=BLUE)),
             flex="3 1 560px"),
         col([card(html.Div(id="week-exposure")),
              card(dcc.Markdown(
@@ -972,24 +1391,14 @@ tab_forecast = html.Div([
 
 tab_where = html.Div([
     row(
-        col(card(dcc.Loading(graph("sus-map"), type="circle", color=BLUE)),
+        col(card(dcc.Loading(graph("sus-map", zoom=True), type="circle", color=BLUE)),
             flex="3 1 560px"),
-        col([card(graph(fig_capture())),
-             card(dash_table.DataTable(
-                 data=[{"Validation": "Spatial CV (5 km blocks)",
-                        "AUC": f"{SP_AUC:.3f} ± {SP_SD:.3f}"},
-                       {"Validation": "Leave one district out",
-                        "AUC": f"{LODO_AUC:.3f} ± {LODO_SD:.3f}"},
-                       {"Validation": "Random CV (comparison only)",
-                        "AUC": f"{cv_value('random_kfold', 'mean'):.3f}"},
-                       {"Validation": "Spatial, without 2015 landslides",
-                        "AUC": f"{cv_value('spatial_no2015', 'mean'):.3f}"}],
-                 style_cell={"fontFamily": FONT, "fontSize": 13, "padding": "6px",
-                             "textAlign": "left", "border": f"1px solid {GRID}"},
-                 style_header={"fontWeight": 700, "background": "#f0efec"}))],
-            flex="1 1 340px"),
+        col([card(graph(fig_capture()))], flex="1 1 340px"),
     ),
     card(graph("feature-compare")),
+    chart_card("terrain-fr", "Landslides crowd onto slopes steeper than 30° and onto the "
+                             "1,000–3,000 m belt where most villages, farms and roads are; "
+                             "above 4,000 m (rock, snow, ice) almost none were mapped."),
     row(col(card(graph("freq-ratio")), flex="3 1 600px"),
         col(card(graph(fig_class_mix())), flex="2 1 420px")),
     row(col(card(graph(fig_importance()))), col(card(graph(fig_lodo())))),
@@ -1006,24 +1415,48 @@ tab_where = html.Div([
         style={"fontSize": "14px", "color": INK2})),
 ])
 
+_OR = dict(zip(COEF.feature, COEF.odds_ratio_per_sd))
+
 tab_when = html.Div([
-    card(graph(fig_test_period())),
-    row(col(card(graph("lift"))), col(card(graph("rain-matrix")))),
-    row(col(card(graph("season"))), col(card(graph("yearly")))),
-    row(col(card(graph(fig_district_trigger()))), col(card(graph(fig_variants())))),
-    row(col(card(graph(fig_odds()))),
+    chart_card(fig_test_period(),
+               "Each blue line is the weekly danger score for one district. Orange dots are "
+               "weeks when a landslide was reported. Most dots sit on the high monsoon peaks: "
+               "the score was high when landslides really happened."),
+    row(col(chart_card("w-tradeoff",
+                       "Early-warning trade-off: more warning weeks catch more landslide "
+                       "weeks. The rain model and a simple 'warn all monsoon' rule are "
+                       "compared on years the model never saw.")),
+        col(chart_card("lift", "Does the forecast work? On years the model never saw, its "
+                               "highest-scored weeks had far more incidents than its "
+                               "lowest-scored weeks."))),
+    row(col(chart_card(fig_district_trigger(),
+                       "Blue and orange are well above grey in every district: the warning is "
+                       "much better than guessing everywhere, even in a district the model "
+                       "never learned from (orange).")),
+        col(chart_card(fig_variants(),
+                       "Warning in every monsoon week catches many landslide weeks "
+                       f"({MET.loc['monsoon_only', 'recall']:.0%}) but raises far too many "
+                       "alarms, so its skill is low. The rain model we use has more skill "
+                       "with far fewer, better-timed warnings."))),
+    row(col(chart_card(fig_odds(),
+                       "A wet month before matters most: when it is clearly wetter than "
+                       "usual, the odds of a landslide week are about "
+                       f"{_OR['rain_prior_30d_mm']:.1f} times higher. Heavy rain this week "
+                       f"adds about ×{_OR['rain_total_mm']:.1f}.")),
         col(card(dcc.Markdown(
-            "**Model.** One weekly logistic regression for all six districts: did BIPAD "
-            "record ≥ 1 landslide in the district this week? Predictors (rain_core): the "
-            "district's rain this week, wettest 3 days, rain in the previous 30 days "
-            "(CHIRPS), plus a district term. Trained 2011–2022, tested 2023–2026.\n\n"
-            "**Findings.** Rain ranks weeks better than knowing the season alone "
-            f"(PR-AUC {MET.loc['rain_core', 'pr_auc']:.2f} vs "
-            f"{MET.loc['monsoon_only', 'pr_auc']:.2f}). The district term adds almost "
-            f"nothing ({MET.loc['rain_core_no_district', 'pr_auc']:.2f} without it), and "
-            "a model trained without a district scores about the same there: one rainfall "
-            "rule works across the area. BIPAD reports far more incidents in recent years, "
-            "so the forecast probability fixes reporting at the 2025 level.",
+            "**How the warning works.** Every week, for each of the six districts, the model "
+            "looks at three numbers: rain this week, the heaviest 3 days of rain, and rain in "
+            "the month before. From these it gives a danger score from 0 (calm) to 1 (very "
+            "dangerous). It learned from 2011–2022 and was then checked on 2023–2026, years "
+            "it had never seen.\n\n"
+            "**What we found.** Looking at the rain warns better than just knowing it is "
+            f"monsoon season (skill {MET.loc['rain_core', 'pr_auc']:.2f} vs "
+            f"{MET.loc['monsoon_only', 'pr_auc']:.2f}). One rain rule works for all six "
+            "districts. Landslide reports have grown in recent years, so the score is set to "
+            "the 2025 reporting level to keep years comparable.\n\n"
+            "*Skill = how well the model puts real landslide weeks at the top of its list "
+            "(technical name: PR-AUC). 1 is perfect; pure guessing scores about "
+            f"{MET.loc['rain_core', 'test_prevalence']:.2f}.*",
             style={"fontSize": "14px", "color": INK2})))),
 ])
 
@@ -1038,38 +1471,120 @@ tab_exposure = html.Div([
         col(card(graph("bipad-graph")), flex="2 1 440px"),
     ),
     card(graph("expo-districts")),
+    chart_card("deadliest", "The ten deadliest reported landslides and the trigger level "
+                            "the model gives that district-week. Hover for the BIPAD title "
+                            "and the week's rain."),
     card(html.Div(id="expo-text")),
 ])
 
-tab_data = card(dcc.Markdown(f"""
-### Data
-| Data | Source | Use |
-|---|---|---|
-| District boundaries | geoBoundaries ADM2 | 6 districts, {DISTRICT.to_crs(config.TARGET_CRS).area.sum() / 1e6:,.0f} km² |
-| Terrain 30 m | Copernicus DEM GLO-30 | elevation, slope, aspect, curvature, relief |
-| Land cover | ESA WorldCover v200 | predictor |
-| Geology | BGS geology map | predictor |
-| Rainfall | CHIRPS daily | monsoon mean; weekly trigger series per district |
-| Roads, rivers, buildings, facilities | OpenStreetMap (Geofabrik, 19 Nov 2026) | distances, exposure |
-| Landslides 1988–2018 | BGS inventory ({N_BGS:,} in the 6 districts) | susceptibility labels |
-| Incidents 2011–2026 | BIPAD portal ({len(_b):,}) | trigger labels |
+# (what, source, detail, used for) - plain words for a general audience
+DATA_MAIN = [
+    ("District boundaries", "geoBoundaries (ADM2)",
+     f"6 districts · {DISTRICT.area.sum() / 1e6:,.0f} km²",
+     "Outline of the study area; every map is cut to it"),
+    ("Terrain (height and steepness)", "Copernicus DEM GLO-30 (via Google Earth Engine)",
+     "30 m grid",
+     "Height, slope, which way a slope faces, slope shape and local relief"),
+    ("Land cover", "ESA WorldCover v200 (via Google Earth Engine)", "10 m, resampled to 30 m",
+     "What covers the ground: forest, grassland, farmland, built-up, snow"),
+    ("Geology (rock type)", "British Geological Survey (BGS) geology map", "about 100 m",
+     "Type of rock under each place"),
+    ("Rainfall history", "CHIRPS daily rainfall (via Google Earth Engine)",
+     "about 5.5 km · 2011 – Sep 2026 (monsoon totals from 1988)",
+     "Average monsoon rain map, and weekly rain per district to train the warning model"),
+    ("Roads, rivers, buildings, schools, health facilities", "OpenStreetMap (Geofabrik extract)",
+     "downloaded 19 Nov 2026",
+     "Distance to roads and rivers, building density, and counting what is exposed"),
+    ("Past landslides (mapped)", "BGS landslide inventory (from satellite images)",
+     f"1988–2018 · {N_BGS:,} landslides in the 6 districts",
+     "Teaches the model WHERE landslides happen"),
+    ("Reported landslide incidents", "BIPAD, Government of Nepal disaster portal",
+     f"2011–2026 · {len(_b):,} incidents",
+     "Teaches the model WHEN landslides happen; deaths, missing and injured"),
+]
+DATA_LIVE = [
+    ("Satellite rain (last days)", "NASA IMERG V07 (via Google Earth Engine)",
+     "about 10 km · daily", "Rain of the last 7 days for the live warning"),
+    ("Rain forecast (next 7 days)", "NOAA GFS weather model (via Google Earth Engine)",
+     "about 25 km · newest daily run", "Rain expected in the next 7 days for the outlook"),
+    ("Soil moisture", "NASA SMAP Level 4 (via Google Earth Engine)",
+     "9 km · daily", "Shows how wet the ground is (for information; not a model input)"),
+    ("New landslide reports", "BIPAD portal", "checked every day",
+     "Newest reported landslides shown on the live view"),
+]
 
-### Limitations
-- Susceptibility and risk are **relative indices**, not probabilities (1 landslide : 3 random cells).
-- Aspect and elevation dominate; partly physical (monsoon-facing slopes), possibly partly how BGS mapped landslides from imagery.
-- BIPAD locations are mostly ward or municipality centroids ({CHECK.drop_duplicates(['longitude', 'latitude']).shape[0]} distinct points) and reporting grows over time.
-- The main trigger model was chosen after seeing test results (Sindhupalchok-only run).
-- CHIRPS underestimates mountain rain; the trigger is district-wide (same probability for all cells of a district).
-- OSM is clipped to the study area (distances slightly too large near the outer edge); no health posts.
-- Only weeks with observed rain (to Sept 2026) can be mapped; real forecasts need a rainfall forecast.
-- Maps in this dashboard are shown at 120 m (one district) or 240 m (all); the GeoTIFFs are 30 m.
-""", style={"fontSize": "14px", "color": INK2}))
 
-tab_style = {"padding": "10px 16px", "fontWeight": 600, "color": INK2,
-             "border": "none", "background": "transparent"}
-tab_sel = {**tab_style, "color": INK, "borderBottom": f"3px solid {BLUE}"}
+def data_table(rows):
+    head = ["Data", "Where it comes from", "Detail", "What we use it for"]
+    th = {"textAlign": "left", "padding": "10px 14px", "fontSize": "13px", "fontWeight": 600,
+          "color": INK, "background": TINT, "borderBottom": f"2px solid {GRID}"}
+    td = {"padding": "10px 14px", "fontSize": "14px", "color": INK2, "verticalAlign": "top",
+          "borderBottom": f"1px solid {GRID}"}
+    widths = ["22%", "26%", "20%", "32%"]
+    return html.Table([
+        html.Thead(html.Tr([html.Th(h, style={**th, "width": w}) for h, w in zip(head, widths)])),
+        html.Tbody([html.Tr([html.Td(r[0], style={**td, "color": INK, "fontWeight": 600}),
+                             *[html.Td(v, style=td) for v in r[1:]]]) for r in rows]),
+    ], style={"width": "100%", "borderCollapse": "collapse", "tableLayout": "fixed"})
 
-TABS = ["overview", "forecast", "where", "when", "exposure", "data"]
+
+_h = {"color": INK, "fontSize": "18px", "fontWeight": 600, "margin": "0 0 4px 0"}
+_p = {"color": INK2, "fontSize": "14px", "margin": "0 0 14px 0"}
+tab_data = html.Div([
+    card([html.H3("Data used to build the models", style=_h),
+          html.P("All sources are free and public. Maps are worked on a 30 m grid "
+                 "(about 11.6 million cells).", style=_p),
+          data_table(DATA_MAIN)]),
+    card([html.H3("Data fetched every morning for the live update", style=_h),
+          html.P("Downloaded automatically at 6:00 AM by live_update.py.", style=_p),
+          data_table(DATA_LIVE)]),
+])
+
+tab_live = html.Div([
+    dcc.Interval(id="live-refresh", interval=30 * 60 * 1000),   # re-check files every 30 min
+    card(html.Div(id="live-info")),
+    html.Div(id="live-kpis", style={"marginBottom": "16px"}),
+    row(col(card([
+            dcc.RadioItems(id="live-when", value="now", inline=True,
+                           options=[{"label": " Last 7 days (satellite rain)", "value": "now"},
+                                    {"label": " Next 7 days (GFS outlook)", "value": "outlook"}],
+                           inputStyle={"marginLeft": "12px"},
+                           style={"fontSize": "14px", "color": INK2, "marginBottom": "6px"}),
+            graph("live-map", zoom=True)]), flex="3 1 640px"),
+        col(card(graph("live-districts")), flex="2 1 420px")),
+    row(col(card(graph("live-weeks"))), col(card(graph("live-soil")))),
+    card(dcc.Markdown(
+        "**How the live view works.** Every day at 6:00 AM the scheduled task "
+        "*PahiroWatch live update* runs `live_update.py`. It fetches **IMERG** satellite rain "
+        "and **SMAP** soil moisture from Google Earth Engine, the newest **GFS** weather "
+        "forecast, and new incidents from **BIPAD**. It then scores two 7-day windows with the "
+        "IMERG version of the trigger model (rain in the 7 days, wettest 3 days, rain in the "
+        "30 days before; reporting fixed at 2025):\n\n"
+        "- **Last 7 days (nowcast):** the 7 days ending on the newest day of satellite rain. "
+        "IMERG arrives about 1–2 days late, so this is about 1–2 days old (before, it waited "
+        "for a full Monday–Sunday week and could be up to 2 weeks old).\n"
+        "- **Next 7 days (outlook):** rain for the coming 7 days from the GFS forecast run of "
+        "that morning (00 UTC), plus satellite rain of the 30 days before. Days satellite rain "
+        "has not reached yet are filled with that day's own GFS forecast. **Not validated with "
+        "this model:** tested with the CHIRPS model, GFS inputs ranked weeks almost as well as "
+        "observed rain (ROC-AUC 0.830 vs 0.833) but raised about twice as many alerts. Treat "
+        "it as a heads-up, not a warning.\n\n"
+        "The maps use the same susceptibility classes as the other tabs. Differences from the "
+        "other tabs: they use CHIRPS rain (ends Sept 2026); IMERG is the live source and "
+        "scored slightly lower on the test years (ROC-AUC 0.815 vs 0.834). The model works on "
+        "7-day totals per district, so a few hours of very heavy rain are not seen on their own. "
+        "Soil moisture is shown for information only: adding it did not improve the model "
+        "(test PR-AUC 0.483 with vs 0.499 without).",
+        style={"fontSize": "14px", "color": INK2})),
+])
+
+tab_style = {"padding": "9px 16px", "fontWeight": 600, "color": INK2,
+             "border": "none", "background": "transparent", "borderRadius": "999px",
+             "margin": "4px 3px"}
+tab_sel = {**tab_style, "color": "white", "background": "#164e6e",
+           "boxShadow": "0 2px 8px rgba(22,78,110,0.3)"}
+
+TABS = ["overview", "live", "forecast", "where", "when", "exposure", "data"]
 _args = sys.argv[1:]
 START_TAB = _args[_args.index("--tab") + 1] if "--tab" in _args else "overview"
 if START_TAB not in TABS:
@@ -1081,6 +1596,8 @@ app.layout = html.Div([
     dcc.Tabs(value=START_TAB, children=[
         dcc.Tab(label="Overview", value="overview", children=tab_overview,
                 style=tab_style, selected_style=tab_sel),
+        dcc.Tab(label="Live (daily update)", value="live", children=tab_live,
+                style=tab_style, selected_style=tab_sel),
         dcc.Tab(label="Weekly forecast", value="forecast", children=tab_forecast,
                 style=tab_style, selected_style=tab_sel),
         dcc.Tab(label="Where: susceptibility", value="where", children=tab_where,
@@ -1089,11 +1606,15 @@ app.layout = html.Div([
                 style=tab_style, selected_style=tab_sel),
         dcc.Tab(label="Exposure & validation", value="exposure", children=tab_exposure,
                 style=tab_style, selected_style=tab_sel),
-        dcc.Tab(label="Data & limitations", value="data", children=tab_data,
+        dcc.Tab(label="Data sources", value="data", children=tab_data,
                 style=tab_style, selected_style=tab_sel),
-    ], style={"marginBottom": "16px", "borderBottom": f"1px solid {GRID}"}),
-], style={"fontFamily": FONT, "background": PAGE, "padding": "20px 24px",
+    ], style={"marginBottom": "18px", "background": CARD, "borderRadius": "14px",
+              "padding": "4px", "border": f"1px solid {GRID}", "boxShadow": SHADOW}),
+], style={"fontFamily": FONT, "padding": "20px 24px",
           "maxWidth": "1500px", "margin": "0 auto", "minHeight": "100vh"})
+# page background behind the centred column (whole window, not only the column)
+app.index_string = app.index_string.replace(
+    "<head>", "<head><style>body{margin:0;background:" + PAGE + ";}</style>", 1)
 
 
 # ========================================================== callbacks =======
@@ -1218,31 +1739,106 @@ def update_forecast(district, mode, week, s_total, s_3d, s_30, maptype):
             fig_rain_space(rows, shown, observed))
 
 
+@app.callback(Output("live-info", "children"), Output("live-kpis", "children"),
+              Output("live-map", "figure"), Output("live-districts", "figure"),
+              Output("live-weeks", "figure"), Output("live-soil", "figure"),
+              Input("district", "value"), Input("live-when", "value"),
+              Input("live-refresh", "n_intervals"))
+def update_live(district, when, _n):
+    lv = load_live()
+    if lv is None:
+        msg = dcc.Markdown("**No live data yet.** Run `run_live_update.bat` once (or wait for "
+                           "the 6:00 AM task), then reload this page.")
+        empty = base_layout(go.Figure(), title="No live data")
+        return msg, None, empty, empty, empty, empty
+    st = lv["status"]
+    shown = NAMES if district == ALL else [district]
+    sel = st.loc[shown]
+    bipad_to = str(lv["bipad"].incident_on.max())[:10]
+    a, b = lv["now_start"], lv["now_end"]
+    outlook_txt = (f" Outlook: **{lv['out_start']:%d %b} – {lv['out_end']:%d %b %Y}** "
+                   f"(GFS run of {pd.Timestamp(st.gfs_run.iloc[0]):%d %b}, 00 UTC)."
+                   if lv["has_outlook"] else " Outlook: not available (GFS fetch failed).")
+    info = dcc.Markdown(
+        f"**Live update, last run {st.updated.iloc[0]}.** Last 7 days: "
+        f"**{a:%d %b} – {b:%d %b %Y}** (newest satellite rain).{outlook_txt} "
+        f"Soil moisture (SMAP) to {pd.Timestamp(st.smap_date.iloc[0]):%d %b %Y} · "
+        f"newest BIPAD incident {bipad_to}.",
+        style={"fontSize": "15px", "color": INK2})
+
+    cut = st.trigger_cutoff.iloc[0]
+
+    def level_tile(col_p, col_lvl, label):
+        n = int((sel[col_lvl] == "Elevated").sum())
+        color = ORANGE if n else BLUE
+        if district == ALL:
+            return kpi(f"{n} of {len(NAMES)}", f"Districts ELEVATED, {label}",
+                       f"highest p = {sel[col_p].max():.3f} ({sel[col_p].idxmax()}); "
+                       f"Elevated if ≥ {cut:.3f}",
+                       style={"borderLeft": f"5px solid {color}", "color": color})
+        return kpi("ELEVATED" if n else "LOW", f"Trigger level, {label}",
+                   f"p = {sel[col_p].iloc[0]:.3f} (Elevated if ≥ {cut:.3f})",
+                   style={"borderLeft": f"5px solid {color}", "color": color})
+
+    tiles = [level_tile("p_live", "trigger_level", "last 7 days")]
+    if lv["has_outlook"]:
+        tiles.append(level_tile("p_outlook", "outlook_level", "next 7 days"))
+    tiles.append(kpi(f"{sel.rain_total_mm.mean():.0f} mm", "Rain last 7 days (district mean)",
+                     f"30 days before {sel.rain_prior_30d_mm.mean():.0f} mm"))
+    if lv["has_outlook"]:
+        tiles.append(kpi(f"{sel.outlook_rain_total_mm.mean():.0f} mm",
+                         "Forecast rain next 7 days (GFS)",
+                         f"wettest 3 days {sel.outlook_rain_max_3d_mm.mean():.0f} mm"))
+    tiles += [kpi(f"{sel.sm_rootzone.mean():.2f}", "Soil moisture, root zone (m³/m³)",
+                  f"SMAP, {pd.Timestamp(st.smap_date.iloc[0]):%d %b} · surface "
+                  f"{sel.sm_surface.mean():.2f}"),
+              kpi(f"{int(sel.incidents.sum())}", "BIPAD incidents, last 7 days",
+                  "reported so far")]
+    kpis = row(*tiles)
+
+    where = "all 6 districts" if district == ALL else district
+    if when == "outlook" and lv["has_outlook"]:
+        grid, lvl = lv["grid_outlook"], sel.outlook_level
+        span = f"next 7 days ({lv['out_start']:%d %b} – {lv['out_end']:%d %b}, GFS outlook)"
+    else:
+        grid, lvl = lv["grid_now"], sel.trigger_level
+        span = f"last 7 days ({a:%d %b} – {b:%d %b})"
+    n_elev = int((lvl == "Elevated").sum())
+    title = (f"Live risk, {span}, {where}: "
+             f"{'ELEVATED in ' + str(n_elev) if n_elev else 'LOW everywhere'}")
+    if grid is not None:
+        m = map_figure(grid, district, "class", RISK_LABELS, RISK_COLORS, title)
+    else:
+        m = base_layout(go.Figure(), title="Risk map not found (run run_live_update.bat)")
+    return (info, kpis, m, fig_live_districts(lv, district), fig_live_weeks(lv, district),
+            fig_live_soil(lv, district))
+
+
 @app.callback(Output("sus-map", "figure"), Output("feature-compare", "figure"),
-              Output("freq-ratio", "figure"), Input("district", "value"))
+              Output("freq-ratio", "figure"), Output("terrain-fr", "figure"),
+              Input("district", "value"))
 def update_where(district):
     where = "all 6 districts" if district == ALL else district
     return (map_figure(SUS_CLASS, district, "class", SUS_LABELS, RAMP,
                        f"Landslide susceptibility, {where} (5 classes by share of area)"),
-            fig_feature_compare(district), fig_freq_ratio(district))
+            fig_feature_compare(district), fig_freq_ratio(district), fig_terrain_fr(district))
 
 
 @app.callback(*[Output(gid, "figure") for gid, _ in OVERVIEW], Input("district", "value"))
 def update_overview(district):
-    return (fig_season(district), fig_rain_matrix(district), fig_lift(district),
-            fig_freq_ratio(district), fig_yearly(district), fig_impact(district))
+    return (fig_season(district), fig_rain_matrix(district), fig_yearly(district),
+            fig_impact(district), fig_buildup(district), fig_wet_ground(district))
 
 
-@app.callback(Output("lift", "figure"), Output("rain-matrix", "figure"),
-              Output("season", "figure"), Output("yearly", "figure"),
+@app.callback(Output("lift", "figure"), Output("w-tradeoff", "figure"),
               Input("district", "value"))
 def update_when(district):
-    return (fig_lift(district), fig_rain_matrix(district), fig_season(district),
-            fig_yearly(district))
+    return fig_lift(district), fig_tradeoff(district)
 
 
 @app.callback(Output("expo-graph", "figure"), Output("bipad-graph", "figure"),
               Output("expo-text", "children"), Output("expo-districts", "figure"),
+              Output("deadliest", "figure"),
               Input("expo-field", "value"), Input("district", "value"))
 def update_exposure(field, district):
     top3 = EXPO_SUS[(EXPO_SUS["class"] >= 3) & (EXPO_SUS.district == district)]
@@ -1263,7 +1859,7 @@ def update_exposure(field, district):
         "municipality centroids, so this is weak support only.",
         style={"fontSize": "14px", "color": INK2})
     return (fig_exposure(field, district), fig_bipad_check(district), text,
-            fig_expo_districts(field, district))
+            fig_expo_districts(field, district), fig_deadliest(district))
 
 
 if __name__ == "__main__":

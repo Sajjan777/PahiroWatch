@@ -57,7 +57,7 @@ def main():
     obs = s08.daily_rainfall()                    # CHIRPS {district: daily}
     wk = pd.read_csv(WEEKLY, parse_dates=["week_start"])
     rows = []
-    for (district, week), part in g.groupby(["district", "week_start"]):
+    for (district, week), _ in g.groupby(["district", "week_start"]):
         days = pd.date_range(week, periods=7)
         before = obs[district]["rain"].reindex(
             pd.date_range(week - pd.Timedelta(days=2), periods=2))

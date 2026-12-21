@@ -113,18 +113,36 @@ def read_bgs_points(folder=RAW / "bgs_landslides"):
     return None
 
 
+def read_boundary(crs=TARGET_CRS):
+    """District boundary GeoDataFrame in `crs`.
+    Normally geopandas/pyproj reprojects. If Windows Smart App Control blocks
+    pyproj's DLL (ImportError, seen 2026-12-09), GDAL (rasterio) reprojects
+    instead; the frame then has no .crs set and boundary cells of rasters
+    made from it can differ slightly from the pyproj version."""
+    import geopandas as gpd
+    gdf = gpd.read_file(BOUNDARY_FILE)
+    try:
+        return gdf.to_crs(crs)
+    except ImportError:
+        import pyogrio
+        import shapely
+        from rasterio.warp import transform_geom
+        src = pyogrio.read_info(BOUNDARY_FILE)["crs"]
+        gdf["geometry"] = [shapely.geometry.shape(transform_geom(
+            src, crs, shapely.geometry.mapping(g))) for g in gdf.geometry]
+        return gdf
+
+
 def study_area(crs=TARGET_CRS):
     """Union of all study districts as one shapely geometry."""
-    import geopandas as gpd
-    return gpd.read_file(BOUNDARY_FILE).to_crs(crs).union_all()
+    return read_boundary(crs).union_all()
 
 
 def district_codes(shape, transform, crs=TARGET_CRS):
     """uint8 raster on the given grid: 1..6 = position of the district in
     DISTRICTS (+1), 0 = outside the study area."""
-    import geopandas as gpd
     from rasterio.features import rasterize
-    gdf = gpd.read_file(BOUNDARY_FILE).to_crs(crs)
+    gdf = read_boundary(crs)
     code = {name: i + 1 for i, name in enumerate(DISTRICTS)}
     return rasterize(((g, code[d]) for g, d in zip(gdf.geometry, gdf.district)),
                      out_shape=shape, transform=transform, fill=0,
