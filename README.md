@@ -1,5 +1,7 @@
 # PahiroWatch: landslide risk forecasting for six districts of Bagmati Province, Nepal
 
+*A weather-forecast-style tool for landslides.*
+
 Study area: **Sindhupalchok, Dolakha, Rasuwa, Nuwakot, Kavrepalanchok and
 Dhading** (10,501 km², UTM 45N / EPSG:32645). Every 30 m cell gets a
 landslide risk score from terrain, land cover, geology, rainfall and past
