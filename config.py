@@ -32,7 +32,7 @@ FEATURE_BANDS = ["elevation", "slope", "eastness", "northness", "plan_curv",
 NOT_MOTORABLE = {"path", "footway", "steps", "pedestrian", "bridleway",
                  "cycleway", "corridor", "via_ferrata", "proposed", "None"}
 
-# ---- Classes and maps (classes_exposure, figures, dashboard, timed_tests) ----
+# ---- Classes and maps (classes_exposure, figures, dashboard, live_update) ----
 DEFAULT_WEEK = "2026-07-13"           # example week for risk map, classes, figures, dashboard
 SUS_AREA_CUTS = (0.40, 0.70, 0.80, 0.90)   # cumulative area shares, classes 1-5
 SUS_LABELS = {1: "Very low", 2: "Low", 3: "Moderate", 4: "High",
@@ -47,27 +47,17 @@ GEE_PROJECT = "pahirowatch"          # Earth Engine Cloud project ID
 DRIVE_FOLDER = "pahirowatch_gee"      # Google Drive folder for GEE exports
 CHIRPS_SCALE = 5566                   # native CHIRPS pixel size in metres
 
-# ---- Soil / wetness extras (outputs carry a _soil suffix) ----------------
-SOIL_DRIVE_FOLDER = "PahiroWatch_soil"   # Drive folder for the gee_soil exports
-SOIL_MOISTURE_START = "2010-12-01"       # a month before the weekly table starts
-GEE_NODATA = -9999                       # value written for masked GEE pixels
-
-# ---- Round-2 extras (outputs carry _quake / _imerg /
-#      _forecast suffixes; main model unchanged) ------------------------------
+# ---- IMERG daily rain history (gee_round2.py; used by live update) -------
 ROUND2_DRIVE_FOLDER = "PahiroWatch_round2"   # Drive folder for the gee_round2 exports
-IMERG_START = "2010-12-01"                   # same antecedent margin as soil
-FORECAST_TEST_START = "2023-01-01"           # first Sunday run before 2023 weeks
+IMERG_START = "2010-12-01"                   # a month before the weekly table starts
 
 # ---- Folders ----------------------------------------------------------------
 ROOT = Path(__file__).resolve().parent
 RAW = ROOT / "data" / "raw"
 PROCESSED = ROOT / "data" / "processed"
-GEE_SOIL = RAW / "gee_soil"           # hand-downloaded gee_soil exports
-GEE_ROUND2 = RAW / "gee_round2"       # hand-downloaded gee_round2 exports
-SHAKEMAP_DIR = RAW / "usgs_shakemap"  # hazard_downloads downloads (USGS ShakeMap grids)
-FAULTS_DIR = RAW / "gem_faults"       # hazard_downloads downloads (GEM active faults)
+GEE_ROUND2 = RAW / "gee_round2"       # hand-downloaded IMERG daily CSVs
 for folder in (RAW, PROCESSED, RAW / "bgs_landslides", RAW / "bgs_geology",
-               RAW / "gee", GEE_SOIL, GEE_ROUND2, SHAKEMAP_DIR, FAULTS_DIR):
+               RAW / "gee", GEE_ROUND2):
     folder.mkdir(parents=True, exist_ok=True)
 
 BOUNDARY_FILE = PROCESSED / "district_boundary.gpkg"   # one row per district

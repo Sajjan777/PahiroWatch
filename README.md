@@ -19,7 +19,9 @@ A summary of the results is at the end of this file. Shared settings
 11. `risk_map.py` → 12. `classes_exposure.py` → 13. `figures.py` →
 14. `dashboard.py` (or `run_dashboard.bat`) → 15. `live_update.py` (daily,
 scheduled; or `run_live_update.bat`).
-Extra tests (optional, never change the main outputs) are listed further down.
+Before step 15 can run, the IMERG rain history must exist (`gee_round2.py` →
+`imerg_weekly.py`, see below). Extra tests that were run earlier have been
+removed; their findings are in the results summary.
 
 | # | Data | Source | How |
 |---|------|--------|-----|
@@ -268,72 +270,23 @@ never changed. Takes about 3 minutes; log in `data/live/live_update.log`.
 To run it by hand (e.g. before a presentation): `cd D:\PahiroWatch`, then
 `.\run_live_update.bat`.
 
-**Extra test: soil and wetness variants (optional, 2026-11-23)**
+**IMERG rain history (needed by the live update)**
+```
+python gee_round2.py     4 GEE exports → Drive folder PahiroWatch_round2
+                         (download the imerg_daily_*.csv files by hand to data/raw/gee_round2/)
+python imerg_weekly.py   weekly IMERG table → data/processed/trigger_weekly_imerg.csv
+```
+`live_update.py` trains the live trigger model on `trigger_weekly_imerg.csv`;
+the dashboard and the live update also read the daily IMERG files.
 
-Separate scripts; they never change the main outputs (all new files end in
-`_soil`). The main models were kept (see results below).
-```
-python gee_soil.py                    3 GEE exports → Drive folder PahiroWatch_soil
-                                          (download by hand to data/raw/gee_soil/)
-python soil_features.py               17-band stack features_30m_soil.tif (~11 min; deleted
-                                          after use to save 1 GB, rerun to rebuild)
-python susceptibility_samples_soil.py same sample rows + clay, sand, bulk density, TWI
-python soil_moisture_weekly.py        weekly table + ERA5-Land soil moisture
-python train_susceptibility_soil.py   Tier 1: current 13 / 13 + TWI / all 17 (~5 min)
-python train_trigger_soil.py          Tier 2 variants a-c + soil_comparison.csv
-```
-
-**Extra test, round 2: earthquake, faults, forest loss, road type, IMERG,
-forecast (optional, 2026-11-25)**
-
-Same approach as the soil test; new files end in `_quake`, `_imerg` or
-`_forecast`. The main models were kept (see results below).
-```
-python gee_round2.py                    GEE exports → Drive folder PahiroWatch_round2:
-                                            Hansen loss year, IMERG daily (4 CSVs),
-                                            GFS Sunday runs (download to data/raw/gee_round2/)
-python hazard_downloads.py              USGS ShakeMaps (2 events) + GEM active faults
-python quake_features.py                19-band stack features_30m_quake.tif (~9 min; deleted
-                                            after use to save 1.2 GB, rerun to rebuild)
-python susceptibility_samples_quake.py  same sample rows + 6 new columns
-python imerg_weekly.py                  weekly table from IMERG
-python gfs_forecast_weekly.py           GFS forecast inputs for the test weeks
-python train_susceptibility_quake.py [variants]   Tier 1 a-d (+ no-2015 runs; ~1 min each)
-python train_trigger_round2.py          Tier 2 e-f + features_comparison_round2.csv
-```
-
-**Extra test: timed landslide records (optional, 2026-11-25)**
-
-Checks the models against landslides with a known failure window instead of
-BIPAD ward centres. New files end in `_timed` (plus `landslides_timed.gpkg`,
-`chirps_daily_timed.csv`, `timed_landslide_tests.csv`). Nothing is retrained.
-Raw downloads (no login): NGDC 166966 polygons →
-`data/raw/bgs_polygons_166966/`, Zenodo 7970874 →
-`data/raw/burrows_s1_timing/`.
-```
-python timed_landslides.py   join Sentinel-1 timing to polygons → landslides_timed.gpkg
-python chirps_at_timed.py   CHIRPS daily at each slide pixel (direct GEE pull, ~1 min)
-python timed_tests.py        Tests A-C → timed_landslide_tests.csv (~2 min)
-python timed_figure.py      figures/fig_rain_failure_vs_control_timed.png
-```
-
-**Extra test: robustness checks (optional, 2026-11-26)**
-
-Tests weaknesses found in a project review. Imports the functions of 09 and
-10 unchanged; nothing is retrained or overwritten. New files end in `_robust`.
-```
-python robustness_tests.py   Tier 1 CV variants, uniform-area capture, Tier 2 block bootstrap + calibration (~4 min)
-python robustness_tests_2.py larger CV blocks, duplicates, flat aspect, class cut-offs, partial week, one row per week (~3 min)
-```
-
-**Extra test: SMAP satellite soil moisture (optional, 2026-12)**
-
-Tests whether NASA SMAP L4 soil moisture improves the weekly trigger model.
-New files end in `_smap`. Nothing in the main outputs changes.
-```
-python smap_history.py       SMAP L4 daily per district from 2015-03-31 → data/raw/gee_soil/smap_l4_daily.csv
-python train_trigger_smap.py train 2015–22, test 2023–26 → *_smap.csv, smap_comparison.csv
-```
+**Extra tests (removed 2026-12-21).** Five extra tests were run to check the
+main models: soil and wetness, round 2 (earthquake, faults, forest loss, road
+type, IMERG, GFS forecast), timed landslide records, robustness checks, and
+SMAP soil moisture. None changed the main models. Their scripts, raw
+downloads and result files were deleted in the 2026-12-21 cleanup to keep
+only what the system uses; their findings stay in the results summary below.
+The scripts can be restored from the local git history (commit `5a255bd`);
+their data would have to be downloaded and rebuilt again.
 
 ## Folder layout
 
@@ -341,11 +294,7 @@ python train_trigger_smap.py train 2015–22, test 2023–26 → *_smap.csv, sma
 data/
   raw/
     gee/                 terrain, land cover and rainfall exports
-    gee_soil/            SoilGrids, TWI, ERA5-Land soil moisture (soil test)
-    gee_round2/          Hansen loss year, IMERG daily, GFS 6-hour (round 2)
-    usgs_shakemap/, gem_faults/   ShakeMap grids, GEM faults (round 2)
-    bgs_polygons_166966/ Jones et al. polygons, NGDC 166966 (timed test)
-    burrows_s1_timing/   Zenodo 7970874 timing CSVs + polygons (timed test)
+    gee_round2/          IMERG daily rain history (imerg_daily_*.csv)
     bgs_landslides/      BGS monsoon landslide inventory
     bgs_geology/         BGS geology map
     bipad_landslide_incidents.csv
@@ -356,6 +305,7 @@ data/
     feature_legend.csv   land cover / geology codes
     susceptibility_samples.csv   Tier 1 training table (step 7)
     trigger_weekly.csv   Tier 2 table (step 8)
+    trigger_weekly_imerg.csv     IMERG weekly table (imerg_weekly.py, live model)
     susceptibility_30m.tif, susceptibility_cv_metrics.csv,
       susceptibility_importance.csv            step 9
     trigger_metrics.csv, trigger_coefficients.csv,
@@ -363,16 +313,9 @@ data/
     risk_<week>.tif                            step 11
     susceptibility_class_30m.tif, risk_class_<week>.tif, class_legend.csv,
       exposure_by_class.csv, bipad_susceptibility_check.csv   step 12
-    *_soil.csv, soil_comparison.csv            soil test
-    *_quake.*, *_imerg.csv, *_forecast.csv,
-      features_comparison_round2.csv           round-2 test
-    *_timed.*, landslides_timed.gpkg, timed_landslide_tests.csv   timed test
-    robustness*_robust.csv                     robustness tests
-    *_smap.csv, smap_comparison.csv            SMAP test
   live/                  daily live update outputs (step 15) + live_update.log
 figures/
   fig1_susceptibility_classes.png ... fig5_bipad_check.png    step 13
-  fig_rain_failure_vs_control_timed.png                        timed_figure.py
 ```
 
 ## Data in the study area
@@ -692,7 +635,7 @@ on the dashboard Live tab for information.
 | 2026-12-09 – 12-15 | Live daily update (IMERG, SMAP, GFS, BIPAD); rolling 7-day nowcast + 7-day outlook |
 | 2026-12-10 – 12-11 | Dashboard: Overview tab, insight charts, OSM map tiles, restyle, zoomable maps |
 | 2026-12 | Extra test: SMAP soil moisture (no gain) |
-| 2026-12-21 | Live update moved to 6:00 AM; dashboard simplified for a general audience (duplicate charts removed, reference lines removed, plain-language When tab, Data sources tab, shorter top cards); `CLAUDE.md` merged into this README and removed |
+| 2026-12-21 | Live update moved to 6:00 AM; dashboard simplified for a general audience (duplicate charts removed, reference lines removed, plain-language When tab, Data sources tab, shorter top cards); `CLAUDE.md` merged into this README and removed; project cleaned: extra-test scripts and data removed (snapshot in git commit `5a255bd`), `gee_round2.py` trimmed to the IMERG export, unused settings removed from `config.py` |
 
 ## Licences and citations
 

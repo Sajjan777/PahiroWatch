@@ -13,8 +13,7 @@ rain_max_point_1d_mm is left empty: IMERG was exported as district means only
 
 Output: data/processed/trigger_weekly_imerg.csv (same columns as
 trigger_weekly.csv). IMERG covers 2010-12-01 to 2026-11-24, i.e. every CHIRPS
-week; weeks after the CHIRPS table's last week are kept in the file but
-are not used in the comparison (train_trigger_round2 uses only weeks both sources cover).
+week. live_update.py trains the live trigger model on this table.
 """
 
 import pandas as pd
@@ -61,7 +60,6 @@ def main():
     # CHIRPS daily data end 2026-09-30, so the CHIRPS table's last week
     # (2026-09-28) holds only 3 days of rain and misses later incidents; it is
     # not a week both sources fully cover and is excluded from the checks
-    # (train_trigger_round2 excludes it from the comparison too)
     last = ch.week_start.max()
     print(f"{len(out):,} IMERG district-weeks ({out.week_start.min()} to "
           f"{out.week_start.max()}); {len(m):,} of {len(ch):,} CHIRPS "
