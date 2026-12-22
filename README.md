@@ -566,23 +566,6 @@ on the dashboard Live tab for information.
 - The BGS 2015 landslides include the Gorkha earthquake year (co-seismic plus
   monsoon); a run without them gives AUC 0.863.
 
-## Project rules
-
-- File formats: **GeoTIFF for rasters, GeoPackage for vectors, CSV for
-  tables.** Don't change the data plan, folder structure or file formats
-  without agreement.
-- Never make up data or create placeholder files. If something can't be
-  downloaded or done, say so.
-- Nothing is uploaded anywhere, with these agreed exceptions: the project
-  documentation artifact (https://claude.ai/artifact/JGDxJHxj7WGtazFqcnQP2E),
-  the beginner teaching guide (https://claude.ai/artifact/2Hc4J8TNwZ1oxhWS3yxUhR)
-  and the presentation prep doc (https://claude.ai/artifact/4N9kfX1Ur7yWHoATvTvHkv).
-  The code and docs are in a **local** git repository with no remote (data,
-  `.venv` and large files are ignored); never push.
-- Extra tests never overwrite main outputs; their files carry a suffix
-  (`_soil`, `_quake`, `_imerg`, `_forecast`, `_timed`, `_robust`, `_smap`).
-- Instructions for manual steps are written as clear, numbered steps.
-
 ## Environment and running notes
 
 - Windows 11, Python 3.11, project venv `D:\PahiroWatch\.venv`. Run scripts
@@ -637,7 +620,7 @@ on the dashboard Live tab for information.
 | 2026-12-09 – 12-15 | Live daily update (IMERG, SMAP, GFS, BIPAD); rolling 7-day nowcast + 7-day outlook |
 | 2026-12-10 – 12-11 | Dashboard: Overview tab, insight charts, OSM map tiles, restyle, zoomable maps |
 | 2026-12 | Extra test: SMAP soil moisture (no gain) |
-| 2026-12-21 | Live update moved to 6:00 AM; dashboard simplified for a general audience (duplicate charts removed, reference lines removed, plain-language When tab, Data sources tab, shorter top cards); `CLAUDE.md` merged into this README and removed; project cleaned: extra-test scripts and data removed (snapshot in git commit `5a255bd`), `gee_round2.py` trimmed to the IMERG export, unused settings removed from `config.py` |
+| 2026-12-21 | Live update moved to 6:00 AM; dashboard simplified for a general audience (duplicate charts removed, reference lines removed, plain-language When tab, Data sources tab, shorter top cards); project cleaned: extra-test scripts and data removed (snapshot in git commit `5a255bd`), `gee_round2.py` trimmed to the IMERG export, unused settings removed from `config.py` |
 
 ## Licences and citations
 
